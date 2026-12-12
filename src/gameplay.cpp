@@ -224,7 +224,7 @@ static void hud() {
 void G_FrameEnd() {
   if (R_hudSeen && R_inLevel) hud(); R_hudSeen = 0;
   if (R_levelMsg > .02f) R_TextAt((g_set.hebrew ? L"שלב " : L"Level ")+num(std::max(1, LEVELNO)), R_W()/2.f, R_H()*.36f, R_H()/6, 0xffd850, 1, std::min(1.f, R_levelMsg*1.2f)); R_levelMsg = 0;
-  static bool f2 = false; bool k = (GetAsyncKeyState(VK_F2) & 0x8000) && GetForegroundWindow() == G(HWND, gm::HWND_) && !g_test;
+  static bool f2 = false; bool k = (GetAsyncKeyState(VK_F4) & 0x8000) && GetForegroundWindow() == G(HWND, gm::HWND_) && !g_test;
   if (k && !f2) { g_set.hero = (g_set.hero+1) % 6; SaveSettings(); }
   f2 = k; if (!built) { built = true; buildModels(); srand(GetTickCount()); }
 }

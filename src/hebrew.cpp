@@ -15,20 +15,20 @@ static const Line lines[] = {
   {"Select a line and press <Enter>", L"בחרו שורה ולחצו Enter", 1}, {"Select a saved game and press <Enter>", L"בחרו משחק שמור ולחצו Enter", 1}, {"LOAD GAME", L"טעינת משחק", 9}, {"SAVE GAME", L"שמירת משחק", 9}, {"GAME OBJECTS:", L"מה יש במשחק", 1}, {"GAME RULES", L"חוקי המשחק", 1},
   {"You operate the flying device,", L"אתם מטיסים כלי טיס שמרחף מעל לוח המשחק.", 2}, {"which moves above the playing field.", L"המטרה היא למלא את רוב השטח הפתוח.", 2}, {"Your goal is to fill in the majority", L"טסים מעל שטח פתוח, משאירים מאחור שובל,", 2}, {"of the field. To accomplish this, it", L"וסוגרים שטח שאין בו כדורים.", 2},
   {"is necessary to fly above a clear", L"אסור לכדורים לגעת בשובל שלכם,", 2}, {"area, and to cut off an area without", L"ואסור לכם לגעת במוקשים שנעים על השטח המלא.", 2}, {"balls ( thus balls should not cross", L"הזמן בכל שלב מוגבל.", 2}, {"your trajectory ). Avoid contacts", L"אספו בונוסים: חיים, ניקוד, זמן והאטה.", 2},
-  {"with mines, which move on the filled", L"חדש: מגן, הקפאה ופצצה חכמה שמופיעים על הלוח.", 2}, {"areas. Playing time for each level", L"חדש: עין עוקבת, רוח רפאים, מסור, לייזר ורחפן.", 2}, {"is limited. Collect bonuses to gain", L"לחיצה על F2 מחליפה דמות, F12 מצלם מסך.", 2}, {"life, increase score, time and slow", L"", 2}, {"down all the balls and mines.", L"", 2}};
+  {"with mines, which move on the filled", L"חדש: מגן, הקפאה ופצצה חכמה שמופיעים על הלוח.", 2}, {"areas. Playing time for each level", L"חדש: עין עוקבת, רוח רפאים, מסור, לייזר ורחפן.", 2}, {"is limited. Collect bonuses to gain", L"לחיצה על F4 מחליפה דמות, F12 מצלם מסך.", 2}, {"life, increase score, time and slow", L"", 2}, {"down all the balls and mines.", L"", 2}};
 static bool mirror;
+static std::wstring wide(const std::string& s) { wchar_t b[128]; int n = MultiByteToWideChar(1255, 0, s.c_str(), (int)s.size(), b, 127); return std::wstring(b, n); }
 void T_Begin(const uint32_t* g) {     // list screens are laid out right to left, the illustrated one is not
   std::string s; for (int i = 0; i < 600; i++) { uint32_t x = g[i] >> 24; s += x ? (char)(x < 0x60 ? x+0x20 : x+0x60) : ' '; }
   mirror = g_set.hebrew && s.find("OBJECTS") == std::string::npos;
 }
 bool T_Row(const std::string& s, std::wstring& out, int& align) {
   if (g_test) { static std::string seen; std::string k = "\n"+s+"\n"; if (seen.size() < 60000 && seen.find(k) == std::string::npos) { seen += k; logf("line [%s]", s.c_str()); } }
-  if (!g_set.hebrew) return false;
+  if (!g_set.hebrew) { for (auto& l : lines) if (s == l.en && l.align == 2) { out = wide(s); align = 0; return true; } return false; }
   if (s.size() > 8 && s.find_first_not_of('-') == std::string::npos) { out.clear(); return true; }
   for (auto& l : lines) if (s == l.en) { if (l.align == 9) return false; out = l.he; align = l.align; return true; }
   return false;
 }
-static std::wstring wide(const std::string& s) { wchar_t b[128]; int n = MultiByteToWideChar(1255, 0, s.c_str(), (int)s.size(), b, 127); return std::wstring(b, n); }
 std::wstring T_Translate(const std::string& s0, int, int& c0, int& c1, int& align) {
   std::string s = s0; while (s.size() && s.back() == ' ') s.pop_back(); if (s.size() > 3 && s.find_first_not_of('-') == std::string::npos) return L""; if (!g_set.hebrew) return wide(s);
   if (s.size() > 4 && s.find("....") != std::string::npos) {      // high-score names are padded with dots
