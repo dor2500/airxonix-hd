@@ -1,0 +1,11 @@
+game/
+build/
+out/
+MODLOG.md
+lab/
+run.sh
+sheet.py
+out.txt
+go.sh
+o2.txt
+heroes.sh
