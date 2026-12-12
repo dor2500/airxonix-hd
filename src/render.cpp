@@ -662,8 +662,12 @@ void R_End() {
   auto toMain = [&] { C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); C->OMSetRenderTargets(1, &rtMS.r, rtDepthMS.d); vp(RW, RH); };
   if (views.size()) views.back().last = last;
   if (views.empty()) { View v = {}; v.m[0] = v.m[4] = v.m[8] = 1; v.f = RH*2/3.f; v.sun[1] = 1; setView(v); toMain(); scene3D(0, last, false); }
-  for (size_t k = 0; k < views.size(); k++) {
-    View& v = views[k]; setView(v); bool cast = false; v.floor = false;
+  // in a level the pause menu (a view at the origin) goes last, so that nothing of the field covers it
+  std::vector<size_t> order; bool moved = false; auto overlay = [&](const View& v) { return R_inLevel && v.cam[0] == 0 && v.cam[1] == 0 && v.cam[2] == 0; };
+  for (size_t i = 0; i < views.size(); i++) if (!overlay(views[i])) order.push_back(i);
+  for (size_t i = 0; i < views.size(); i++) if (overlay(views[i])) { moved = true; order.push_back(i); }
+  for (size_t k = 0; k < order.size(); k++) {
+    View& v = views[order[k]]; setView(v); bool cast = false; v.floor = false;
     for (int i = v.first; i <= v.last; i++) { cast |= cmds[i].cast; v.floor |= cmds[i].type == C_VTX && cmds[i].lit; }
     if (k == 0) { toMain(); if (v.first > 0) scene3D(0, v.first-1, false); if (v.floor) { C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); C->VSSetShader(VS["vsFS"], 0, 0); C->PSSetShader(PS["psSky"], 0, 0); C->IASetInputLayout(0); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); C->Draw(3, 0); } }
     C->PSSetShaderResources(0, 8, nul); C->OMSetRenderTargets(0, 0, rtShadow.d); C->ClearDepthStencilView(rtShadow.d, D3D11_CLEAR_DEPTH, 0, 0);
@@ -678,7 +682,7 @@ void R_End() {
       C->OMSetRenderTargets(1, &rtRefl.r, rtReflD.d); C->ClearRenderTargetView(rtRefl.r, zero); C->ClearDepthStencilView(rtReflD.d, D3D11_CLEAR_DEPTH, 0, 0); vp(rtRefl.w, rtRefl.h); scene3D(v.first, v.last, true);
       C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); C->GenerateMips(rtRefl.s); F = K; F.Fx[1] = 1; upCB(cbF, &F, sizeof F);
     }
-    toMain(); if (k) C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
+    toMain(); if (k && !(moved && !memcmp(v.cam, views[order[k-1]].cam, 12))) C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
     scene3D(v.first, v.last, false);
   }
   C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); if (g_set.msaa > 1) C->ResolveSubresource(rtHDR.t, 0, rtMS.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);

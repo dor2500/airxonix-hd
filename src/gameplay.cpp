@@ -93,7 +93,7 @@ static void perimeter(float s, float& x, float& z, float& dir) {        // ring 
 }
 static void update(float dt) {
   T += dt; for (float* t : {&grace, &shieldT, &freezeT, &toastT}) *t = std::max(0.f, *t-dt);
-  if (shieldT > 0) { for (int i = 0; i < TRAILN; i++) TRAIL[i*4+3] = 0; G(int, 0x576f14) = 0; if (TIMELEFT > 0) KILL = 0; }
+  if (shieldT > 0) G(int, 0x576f14) = 0;
   if (!g_set.extras) return;
   float hx = HERO[0], hz = HERO[2]; bool frozen = freezeT > 0;
   if (!frozen && DRAWING) for (int i = 0; i < nHunter && i < NBALL; i++) {
@@ -194,7 +194,7 @@ void G_DrawPlayer(float x, float y, float z, float angle, float amp) {
   if (R_inLevel && live && g_set.extras) drawWorld();
 }
 static void __cdecl hPlayer(float x, float y, float z, float a, float m) { G_DrawPlayer(x, y, z, a, m); }
-int G_MeshMaterial(MeshHdr*, float* mat, float*) { mat[0] = .22f; return 0; }
+int G_MeshMaterial(MeshHdr* h, float* mat, float*) { mat[0] = h->n <= 48 ? .8f : .22f; return 0; }     // flat menu plates stay matt, or the sun washes out their text
 
 // ---------------------------------------------------------------- on-screen display
 static std::wstring num(int v) { return std::to_wstring(v); }
@@ -228,9 +228,15 @@ void G_FrameEnd() {
   if (k && !f2) { g_set.hero = (g_set.hero+1) % 6; SaveSettings(); }
   f2 = k; if (!built) { built = true; buildModels(); srand(GetTickCount()); }
 }
+// Replaces the game's own "was the player hit?" test, so nothing can slip in between the shield and the check.
+static int __cdecl hKilled() {
+  if (shieldT > 0 && TIMELEFT > 0 && TRAILN < 480) { for (int i = 0; i < TRAILN; i++) TRAIL[i*4+3] = 0; G(int, 0x576f14) = 0; KILL = 0; }
+  if (g_test && KILL) logf("player hit, trail %d time %d", TRAILN, TIMELEFT);
+  return KILL;
+}
 int g_testLevel = 0;
 static void __cdecl hLevel(char* p) { if (g_testLevel > 1) { p += (g_testLevel-1)*28; LEVELNO = g_testLevel-1; g_testLevel = 0; } ((void(__cdecl*)(char*))0x417150)(p); }
-void G_Install() { if (g_test) patchCall(0x422859, (void*)hLevel); patchCall(0x417385, (void*)hSpawnBalls); patchCall(0x418500, (void*)hBalls); patchCall(0x418506, (void*)hMines); patchJmp(0x41eab0, (void*)hPlayer); }
+void G_Install() { if (g_test) patchCall(0x422859, (void*)hLevel); patchCall(0x417385, (void*)hSpawnBalls); patchCall(0x418500, (void*)hBalls); patchCall(0x418506, (void*)hMines); patchJmp(0x41eab0, (void*)hPlayer); patchCall(0x417b49, (void*)hKilled); }
 
 // ---------------------------------------------------------------- settings
 static std::wstring ini() { return g_dir + L"..\\AirXonixHD.ini"; }

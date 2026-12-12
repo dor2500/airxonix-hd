@@ -81,7 +81,7 @@ static void loadTest() {
   fclose(f); patchBytes(0x409852, "\xEB", 1);     // the game normally sleeps while its window is in the background
 }
 static void testTick() {
-  tf++; G(int, gm::ACTIVE) = 1; HWND w = G(HWND, gm::HWND_);
+  tf++; G(int, gm::ACTIVE) = 1; static DWORD t0 = GetTickCount(); if (tf % 200 == 0) { DWORD n = GetTickCount(); logf("frame %d: %.1f fps", tf, 200000.f/(n-t0+1)); t0 = n; } HWND w = G(HWND, gm::HWND_);
   for (auto& t : steps) {
     if (t.op == 1) { if (t.f == tf) PostMessageA(w, WM_KEYDOWN, t.a, 1); if (t.f+(t.b ? t.b : 6) == tf) PostMessageA(w, WM_KEYUP, t.a, 0xC0000001); continue; }
     if (t.f != tf) continue;
@@ -91,7 +91,7 @@ static void testTick() {
     else if (t.op == 5) G(int, t.a) = t.b;
     else if (t.op == 7) g_set.hero = t.a;
     else if (t.op == 8) G_Test(t.a);
-    else if (t.op == 6) G(unsigned char, t.a) = (unsigned char)t.b;
+    else if (t.op == 6) { unsigned char v = (unsigned char)t.b; patchBytes(t.a, &v, 1); }
   }
 }
 

@@ -30,7 +30,10 @@ bool T_Row(const std::string& s, std::wstring& out, int& align) {
 }
 static std::wstring wide(const std::string& s) { wchar_t b[128]; int n = MultiByteToWideChar(1255, 0, s.c_str(), (int)s.size(), b, 127); return std::wstring(b, n); }
 std::wstring T_Translate(const std::string& s0, int, int& c0, int& c1, int& align) {
-  std::string s = s0; while (s.size() && s.back() == ' ') s.pop_back(); if (!g_set.hebrew) return wide(s);
+  std::string s = s0; while (s.size() && s.back() == ' ') s.pop_back(); if (s.size() > 3 && s.find_first_not_of('-') == std::string::npos) return L""; if (!g_set.hebrew) return wide(s);
+  if (s.size() > 4 && s.find("....") != std::string::npos) {      // high-score names are padded with dots
+    bool whole = s.find_first_not_of('.') == std::string::npos && s.size() > 23; while (s.size() && s.back() == '.') s.pop_back(); if (s.empty()) { if (!whole) return L""; s = "-"; } align = 0; c1 = c0+(int)s.size();
+  }
   if (mirror && align != 1) { int a = 40-c1, b = 40-c0; c0 = a; c1 = b; align = 2; }
   auto it = words.find(s); if (it != words.end()) return it->second;
   size_t p = s.find(" Level"); if (p != std::string::npos && p && s.find_first_not_of("0123456789 ") == p+1) { std::wstring n = wide(s.substr(0, p)); while (n.size() && n[0] == ' ') n.erase(0, 1); return n+L" שלבים"; }
