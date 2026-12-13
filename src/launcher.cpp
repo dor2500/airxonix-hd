@@ -37,7 +37,7 @@ static void read() { Settings& s = g_set; auto& m = modes[std::max(0, ComboBox_G
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
   switch (m) {
     case WM_COMMAND: {
-      int id = LOWORD(a), n = HIWORD(a); if (id == PLAY || id == IDOK) { read(); SaveSettings(); result = 1; DestroyWindow(w); } else if (id == QUIT || id == IDCANCEL) { result = 0; DestroyWindow(w); }
+      int id = LOWORD(a), n = HIWORD(a); if (id == PLAY || id == IDOK) { Settings o = g_set; read(); if (o.w != g_set.w || o.h != g_set.h || o.msaa != g_set.msaa || o.quality != g_set.quality) g_set.lite = 0; SaveSettings(); result = 1; DestroyWindow(w); } else if (id == QUIT || id == IDCANCEL) { result = 0; DestroyWindow(w); }
       else if (id == GIFT) ShellExecuteW(w, L"open", L"https://www.youtube.com/watch?v=dQw4w9WgXcQ", 0, 0, SW_SHOWNORMAL);      // the official video
       else if (id == SONG) {      // the player's own music file; cancelling goes back to the built-in tune
         read(); wchar_t f[MAX_PATH] = L"", cd[MAX_PATH]; GetCurrentDirectoryW(MAX_PATH, cd); OPENFILENAMEW o = {sizeof o}; o.hwndOwner = w; o.lpstrFile = f; o.nMaxFile = MAX_PATH; o.lpstrFilter = L"MP3, WAV, M4A\0*.mp3;*.wav;*.m4a;*.wma\0"; o.Flags = OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_HIDEREADONLY; o.lpstrTitle = tr(L"בחירת שיר למסיבה", L"Choose a party song");

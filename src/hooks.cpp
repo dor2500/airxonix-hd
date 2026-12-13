@@ -7,7 +7,7 @@
 #include <unordered_map>
 std::wstring g_dir;
 bool g_test = false;
-Settings g_set;
+Settings g_set; volatile DWORD g_lastFrame = 0;
 static FILE* lf;
 
 void logf(const char* f, ...) {
@@ -80,7 +80,8 @@ static void loadTest() {
   }
   fclose(f); patchBytes(0x409852, "\xEB", 1);     // the game normally sleeps while its window is in the background
 }
-static void testTick() {
+static void testTick() { static int slow = -1; if (slow < 0) { wchar_t b[16] = L""; GetEnvironmentVariableW(L"AXHD_SLOW", b, 16); slow = _wtoi(b); } if (slow) Sleep(slow);      // test runs only: pretend to be a slow PC
+ 
   tf++; G(int, gm::ACTIVE) = 1; static DWORD t0 = GetTickCount(); if (tf % 200 == 0) { DWORD n = GetTickCount(); logf("frame %d: %.1f fps", tf, 200000.f/(n-t0+1)); t0 = n; } HWND w = G(HWND, gm::HWND_);
   for (auto& t : steps) {
     if (t.op == 1) { if (t.f == tf) PostMessageA(w, WM_KEYDOWN, t.a, 1); if (t.f+(t.b ? t.b : 6) == tf) PostMessageA(w, WM_KEYUP, t.a, 0xC0000001); continue; }
@@ -147,6 +148,14 @@ static INT_PTR WINAPI hDialog(HINSTANCE h, LPCSTR t, HWND, DLGPROC, LPARAM) {
   if ((uintptr_t)t > 0xffff && !strcmp(t, "DIALOG2")) return g_test || Launcher(h) ? 1 : 0;
   return 1;
 }
+// Writes down where the game is if no frame was drawn for a while, so that a freeze on another PC can be understood from hd_log.txt.
+static DWORD WINAPI watchdog(void* t) {
+  for (bool said = false;;) {
+    Sleep(1000); DWORD f = g_lastFrame; if (!f || GetTickCount()-f < 6000) { said = false; continue; } if (said || !G(int, gm::ACTIVE)) continue; said = true;
+    CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL; DWORD st[40] = {}; SIZE_T n = 0; if (SuspendThread((HANDLE)t) == (DWORD)-1) continue; if (GetThreadContext((HANDLE)t, &c)) ReadProcessMemory(GetCurrentProcess(), (void*)c.Esp, st, sizeof st, &n); ResumeThread((HANDLE)t);
+    logf("no frame for 6 seconds, at %08x, sound %d %d %d", c.Eip, G(int, 0x515a58), G(int, 0x515a64), G(int, 0x515a68)); for (DWORD v : st) if (v > 0x401000 && v < 0x437000) logf("  from %08x", v);
+  }
+}
 static void install() {
   static const unsigned char sig[] = {0x55, 0x8b, 0xec};
   if (IsBadReadPtr((void*)0x40bea0, 16) || memcmp((void*)0x40bea0, sig, 3) || memcmp((void*)0x43b2ec, "AirXonix", 8)) { logf("unknown program version"); MessageBoxW(0, L"גרסת המשחק אינה נתמכת (נדרשת AirXonix 1.37).", L"AirXonix HD", MB_ICONERROR|MB_RTLREADING|MB_RIGHT); return; }
@@ -157,6 +166,9 @@ static void install() {
     {0x401490, h1490}, {0x401570, h1570}, {0x401610, h1610}, {0x401160, h1160}, {0x4011d0, h11d0}, {0x401240, h1240}};
   for (auto& p : t) patchJmp(p.a, p.f);
   void* d = (void*)hDialog; patchBytes(0x4371e0, &d, 4);
+  // losing the focus waited for the sound thread without a limit: if that thread is not running the game hung for good. Now it waits 5 ms.
+  patchBytes(0x409822, "\x90\x90", 2); patchBytes(0x40987d, "\x90\x90", 2);
+  HANDLE me = 0; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, 0, DUPLICATE_SAME_ACCESS); if (me) CloseHandle(CreateThread(0, 0, watchdog, me, 0, 0));
   G_Install(); logf("patched");
 }
 

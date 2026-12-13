@@ -1,5 +1,5 @@
 ﻿; AirXonix HD installer. Contains no file of the original game: it copies them from the AirXonix that is already on this PC.
-#define Ver "1.2.0"
+#define Ver "1.2.2"
 ; For a private set-up file that needs no installed game, pass your own copy of it: ISCC /DGameDir="C:\path\to\AirXonix" AirXonixHD.iss. Do not share that file.
 #ifdef GameDir
   #define Suffix "-full"

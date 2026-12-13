@@ -119,7 +119,7 @@ static void heist(float dt, bool frozen) {
   if ((int)patrols.size() < want && (patrolNext -= dt) <= 0) { float x = HERO[0] < .5f ? cell(70) : cell(-6), z = HERO[2] < .5f ? cell(70) : cell(-6); patrols.push_back({x, z, atan2f(HERO[0]-x, HERO[2]-z), 0}); patrolNext = 2.5f; sound(8, x, .01f, z, .6f); }
   if (frozen) return; float v = .024f+.0035f*alarm;
   for (size_t i = 0; i < patrols.size(); i++) {
-    Patrol& p = patrols[i]; float a = atan2f(HERO[0]-p.x, HERO[2]-p.z)-p.a; while (a > 3.1416f) a -= 6.2832f; while (a < -3.1416f) a += 6.2832f; float lim = 1.9f*dt; p.a += std::max(-lim, std::min(lim, a)); p.stun = std::max(0.f, p.stun-dt); float s = p.stun > 0 ? -.5f*v : v; p.x += sinf(p.a)*s*dt; p.z += cosf(p.a)*s*dt;
+    Patrol& p = patrols[i]; float a = atan2f(HERO[0]-p.x, HERO[2]-p.z)-p.a; a = remainderf(a, 6.2832f); float lim = 1.9f*dt; p.a += std::max(-lim, std::min(lim, a)); p.stun = std::max(0.f, p.stun-dt); float s = p.stun > 0 ? -.5f*v : v; p.x += sinf(p.a)*s*dt; p.z += cosf(p.a)*s*dt;
     for (size_t j = 0; j < patrols.size(); j++) if (j != i) { float x = p.x-patrols[j].x, z = p.z-patrols[j].z, q = x*x+z*z; if (q < .018f*.018f && q > 1e-9f) { q = sqrtf(q); p.x += x/q*.02f*dt; p.z += z/q*.02f*dt; } }
     float q = d2(p.x, p.z); near2 = std::min(near2, q); if (q < .0062f*.0062f && p.stun <= 0 && grace <= 0 && !down) { hit(HERO[0], .01f, HERO[2]); p.stun = 2.5f; }
   }
@@ -151,7 +151,7 @@ static void __cdecl hKeys() {     // in the views that turn with the player, lef
 static void camTick(float dt) {
   bool on = live && !outro && R_inLevel && g_set.view; float k = on ? 1-expf(-dt*2.6f) : 1-expf(-dt*4); camW += ((on ? 1.f : 0.f)-camW)*k; if (!R_inLevel) camW = 0; if (!on && camW < .004f) camW = 0;
   on = live && !outro && R_inLevel && g_set.dual == 1 && !g_set.view; camW2 += ((on ? 1.f : 0.f)-camW2)*(1-expf(-dt*3)); if (!R_inLevel || (!on && camW2 < .004f)) camW2 = 0;
-  float want = g_set.view >= 2 ? heading*1.570796f : 0, d = want-camYaw; while (d > 3.14159f) d -= 6.28318f; while (d < -3.14159f) d += 6.28318f; camYaw += d*(1-expf(-dt*(g_set.view == 3 ? 9 : 6.5f)));
+  float want = g_set.view >= 2 ? heading*1.570796f : 0, d = want-camYaw; d = remainderf(d, 6.28318f); camYaw += d*(1-expf(-dt*(g_set.view == 3 ? 9 : 6.5f)));
   shake = std::max(0.f, shake-dt*2.2f); shakeNow = shake; shakeClock = R_Time(); flashT = std::max(0.f, flashT-dt);
 }
 static void n3(float* a) { float l = sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); if (l > 1e-9f) for (int i = 0; i < 3; i++) a[i] /= l; }
@@ -232,7 +232,7 @@ static void update(float dt) {
   if (!g_set.extras) return;
   float hx = HERO[0], hz = HERO[2]; bool frozen = freezeT > 0;
   if (!frozen && DRAWING) for (int i = 0; i < nHunter && i < NBALL; i++) {
-    Ball& b = BALLS[i]; float sp = sqrtf(b.vx*b.vx+b.vz*b.vz), a = atan2f(b.vz, b.vx), w = atan2f(HERO_GZ-b.z, HERO_GX-b.x)-a; while (w > 3.1416f) w -= 6.2832f; while (w < -3.1416f) w += 6.2832f;
+    Ball& b = BALLS[i]; float sp = sqrtf(b.vx*b.vx+b.vz*b.vz), a = atan2f(b.vz, b.vx), w = atan2f(HERO_GZ-b.z, HERO_GX-b.x)-a; w = remainderf(w, 6.2832f);
     float lim = (.7f+std::min(LEVELNO, 14)*.05f)*dt; a += std::max(-lim, std::min(lim, w)); b.vx = cosf(a)*sp; b.vz = sinf(a)*sp;
   }
   for (Saw& s : saws) if (s.on) { if (!frozen) s.s += dt*(17+std::min(LEVELNO, 20)*.6f); float x, z, d; perimeter(s.s, x, z, d); if (d2(x, z) < .0062f*.0062f) hit(hx, .008f, hz); }
@@ -257,7 +257,7 @@ static void update(float dt) {
   // rocket turret: one slow homing rocket at a time
   if (rocket.next > 0 && !rocket.on && !frozen) { rocket.next -= dt; if (rocket.next <= 0) { float x = cell(-2.5f), z = cell(66); rocket = {true, x, .02f, z, atan2f(hx-x, hz-z), 0, 0}; sound(0x13, x, .01f, z, .8f); } }
   if (rocket.on && !frozen) {
-    float a = atan2f(hx-rocket.x, hz-rocket.z)-rocket.a; while (a > 3.1416f) a -= 6.2832f; while (a < -3.1416f) a += 6.2832f; float lim = 1.5f*dt; rocket.a += std::max(-lim, std::min(lim, a)); rocket.t += dt;
+    float a = atan2f(hx-rocket.x, hz-rocket.z)-rocket.a; a = remainderf(a, 6.2832f); float lim = 1.5f*dt; rocket.a += std::max(-lim, std::min(lim, a)); rocket.t += dt;
     rocket.x += sinf(rocket.a)*.058f*dt; rocket.z += cosf(rocket.a)*.058f*dt; rocket.y += (.012f-rocket.y)*dt*2; emit(rocket.x-sinf(rocket.a)*.006f, rocket.y, rocket.z-cosf(rocket.a)*.006f, 1, .004f, .004f, .005f, .5f, 0xffa050, .9f, 0);
     bool h = d2(rocket.x, rocket.z) < .0058f*.0058f; if (h || rocket.t > 6.5f) { if (h && grace <= 0 && !KILL) hit(rocket.x, .01f, rocket.z); else explode(rocket.x, rocket.y, rocket.z); rocket.on = false; rocket.next = rnd(8, 13); }
   }
@@ -364,8 +364,8 @@ static void drawWorld() {
 void G_DrawPlayer(float x, float y, float z, float angle, float amp) {
   float t = R_Time(), dt = std::max(.001f, std::min(.1f, t-lastT)), vx = (x-lastX)/dt, vz = (z-lastZ)/dt; lastX = x; lastZ = z; lastT = t;
   float v = sqrtf(vx*vx+vz*vz), k = 1-expf(-dt*11);
-  if (v > .004f && v < 2) { float a = atan2f(vx, vz)-yaw; while (a > 3.1416f) a -= 6.2832f; while (a < -3.1416f) a += 6.2832f; yaw += a*k; bank += (std::max(-.5f, std::min(.5f, -a*.7f))-bank)*k; tilt += (.22f-tilt)*k; } else { tilt -= tilt*k; bank -= bank*k; idle += dt; }
-  if (v > .004f) idle = 0; else if (idle > 1.5f) { float a = (g_set.view && R_inLevel ? camYaw : 3.1416f)-yaw; while (a > 3.1416f) a -= 6.2832f; while (a < -3.1416f) a += 6.2832f; yaw += a*(1-expf(-dt*4)); }     // at rest, turn to the player
+  if (v > .004f && v < 2) { float a = atan2f(vx, vz)-yaw; a = remainderf(a, 6.2832f); yaw += a*k; bank += (std::max(-.5f, std::min(.5f, -a*.7f))-bank)*k; tilt += (.22f-tilt)*k; } else { tilt -= tilt*k; bank -= bank*k; idle += dt; }
+  if (v > .004f) idle = 0; else if (idle > 1.5f) { float a = (g_set.view && R_inLevel ? camYaw : 3.1416f)-yaw; a = remainderf(a, 6.2832f); yaw += a*(1-expf(-dt*4)); }     // at rest, turn to the player
   if (partyT > 0) { yaw += dt*7; bank = sinf(t*5.9f)*.3f; }
   R_focus[0] = x; R_focus[1] = y; R_focus[2] = z; bool hide = R_inLevel && g_set.view == 3 && camW > .8f;
   if (R_inLevel && live && v > .004f && (smokeT += dt) > .022f) { smokeT = 0; emit(x-sinf(yaw)*.005f, y+.0055f, z-cosf(yaw)*.005f, turboT > 0 ? 3 : 1, .005f, .004f, turboT > 0 ? .0065f : .0042f, .55f, turboT > 0 ? 0xffb020 : kTrail[g_set.hero], DRAWING ? 1.5f : .8f, 0); }
@@ -460,9 +460,9 @@ static void si(const wchar_t* k, int v) { WritePrivateProfileStringW(L"hd", k, s
 void LoadSettings() {
   Settings& s = g_set; s.w = gi(L"width", 0); s.h = gi(L"height", 0);
   if (s.w < 640 || s.h < 480) { DEVMODEW d = {}; d.dmSize = sizeof d; EnumDisplaySettingsW(0, ENUM_CURRENT_SETTINGS, &d); s.w = d.dmPelsWidth; s.h = d.dmPelsHeight; }
-  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0;
+  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0; s.lite = gi(L"lite", 0);
   wchar_t b[MAX_PATH] = L""; GetPrivateProfileStringW(L"hd", L"song", L"", b, MAX_PATH, ini().c_str()); s.song = b; s.songStart = std::max(0, gi(L"songstart", 0));
 }
 void SaveSettings() {
-  Settings& s = g_set; si(L"width", s.w); si(L"height", s.h); si(L"fullscreen", s.fullscreen); si(L"vsync", s.vsync); si(L"quality", s.quality); si(L"hebrew", s.hebrew); si(L"hero", s.hero); si(L"extras", s.extras); si(L"msaa", s.msaa); si(L"view", s.view); si(L"stereo", s.stereo); si(L"depth", s.depth); si(L"mood", s.mood); si(L"dual", s.dual); si(L"heist", s.heist); si(L"songstart", s.songStart); WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), ini().c_str());
+  Settings& s = g_set; si(L"width", s.w); si(L"height", s.h); si(L"fullscreen", s.fullscreen); si(L"vsync", s.vsync); si(L"quality", s.quality); si(L"hebrew", s.hebrew); si(L"hero", s.hero); si(L"extras", s.extras); si(L"msaa", s.msaa); si(L"view", s.view); si(L"stereo", s.stereo); si(L"depth", s.depth); si(L"mood", s.mood); si(L"dual", s.dual); si(L"heist", s.heist); si(L"lite", s.lite); si(L"songstart", s.songStart); WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), ini().c_str());
 }

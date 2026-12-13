@@ -2,11 +2,12 @@
 #include "render.h"
 #include <d3d11_1.h>
 #include <d3dcompiler.h>
-#include <dxgi1_2.h>
+#include <dxgi1_6.h>
 #include <wincodec.h>
 #include <math.h>
 #include <string.h>
 #include <algorithm>
+#include <future>
 #include <map>
 #include <unordered_map>
 #pragma comment(lib, "d3d11")
@@ -24,7 +25,8 @@ static ID3D11Device* D;
 static ID3D11DeviceContext* C;
 static IDXGISwapChain1* SC;
 static int RW, RH;
-static int fullH;      // RH is smaller while the overview on the second screen is drawn
+static int MS = 4, lite = 0; static float kScale[] = {1, .75f, .55f, .4f};      // lite: how far the picture was lightened for a slow PC
+static int fullW, fullH;      // RH is smaller while the overview on the second screen is drawn
 static HWND wnd1;
 
 struct RT { ID3D11Texture2D* t = 0; ID3D11RenderTargetView* r = 0; SRV* s = 0; ID3D11DepthStencilView* d = 0; int w = 0, h = 0; };
@@ -95,11 +97,21 @@ static RT mkRT(int w, int h, DXGI_FORMAT f, int ms = 1, bool depth = false, int 
   return r;
 }
 static void mkTargets(int W, int H) {      // everything that is drawn at screen size
-  const int ms = g_set.msaa; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
+  const int ms = MS; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
   rtMS = mkRT(W, H, hdr, ms); rtHDR = ms > 1 ? mkRT(W, H, hdr) : rtMS; rtDepthMS = mkRT(W, H, hdr, ms, true);
   rtDepth = mkRT(W/2, H/2, DXGI_FORMAT_R32_FLOAT); rtAO = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM); rtAO2 = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM);
   rtRefl = mkRT(W/2, H/2, hdr, 1, false, 5); rtReflD = mkRT(W/2, H/2, hdr, 1, true);
   for (int i = 0, bw = W/2, bh = H/2; i < 7; i++, bw /= 2, bh /= 2) bloom[i] = mkRT(std::max(bw, 2), std::max(bh, 2), DXGI_FORMAT_R11G11B10_FLOAT);
+}
+static void freeRT(RT& r) { REL(r.t); REL(r.s); REL(r.r); REL(r.d); r = RT(); }
+static void mkLite() {      // (re)creates the targets for the current step; goes on to the next step if the card has no room for them
+  for (;; lite++) {
+    C->OMSetRenderTargets(0, 0, 0); SRV* n[8] = {}; C->PSSetShaderResources(0, 8, n);
+    if (rtHDR.t == rtMS.t) rtHDR = RT(); for (RT* r : {&rtMS, &rtHDR, &rtDepthMS, &rtDepth, &rtAO, &rtAO2, &rtRefl, &rtReflD, &rtShadow}) freeRT(*r); for (RT& r : bloom) freeRT(r); C->Flush();
+    MS = lite ? 1 : g_set.msaa; int sm = g_set.quality >= 2 && !lite ? 4096 : lite > 1 ? 1024 : 2048; rtShadow = mkRT(sm, sm, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true);
+    mkTargets((int)(fullW*kScale[lite]) & ~1, (int)(fullH*kScale[lite]) & ~1);
+    if ((rtMS.r && rtHDR.r && rtHDR.s && rtDepthMS.d && rtShadow.d && rtRefl.r && bloom[6].r) || lite >= 3) return; logf("not enough graphics memory, step %d", lite+1);
+  }
 }
 static ID3D11Buffer* mkCB(int sz) {
   D3D11_BUFFER_DESC b = {(UINT)sz, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE};
@@ -109,12 +121,14 @@ static void upCB(ID3D11Buffer* b, const void* p, int sz) {
   D3D11_MAPPED_SUBRESOURCE m;
   if (SUCCEEDED(C->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { memcpy(m.pData, p, sz); C->Unmap(b, 0); }
 }
-static ID3DBlob* comp(const char* fn, const char* tgt) {
+static ID3DBlob* compile(const char* fn, const char* tgt) {
   ID3DBlob *b = 0, *e = 0;
   HRESULT h = D3DCompile(kShaderSrc, strlen(kShaderSrc), "hd.hlsl", 0, 0, fn, tgt, D3DCOMPILE_OPTIMIZATION_LEVEL3|D3DCOMPILE_IEEE_STRICTNESS, 0, &b, &e);
   if (FAILED(h)) logf("shader %s: %s", fn, e ? (char*)e->GetBufferPointer() : "?");
   REL(e); return b;
 }
+static std::map<std::string, std::future<ID3DBlob*>> early;      // all shaders are compiled at the same time, the start was black for a while on slow PCs
+static ID3DBlob* comp(const char* fn, const char* tgt) { auto i = early.find(fn); if (i == early.end()) return compile(fn, tgt); ID3DBlob* r = i->second.get(); early.erase(i); return r; }
 static void mkVS(const char* fn) {
   ID3DBlob* b = comp(fn, "vs_5_0"); if (!b) return;
   ID3D11VertexShader* s = 0; HR(D->CreateVertexShader(b->GetBufferPointer(), b->GetBufferSize(), 0, &s)); VS[fn] = s;
@@ -231,7 +245,12 @@ static void loadMaterial(const std::string& n, uint32_t raw, Tex& a, Tex& nr) {
     cacheN[n] = mkTex(normalFrom(h, hd ? 6.f : 4.f), 0);
     logf("texture %s %s %dx%d", n.c_str(), hd ? "HD" : "upscaled", i.w, i.h);
   }
-  a = cacheA[n]; nr = cacheN[n];
+  // keep only the last few: all of them together are half a gigabyte, a lot for a 32-bit program on a PC without its own graphics memory
+  static std::vector<std::string> used; used.erase(std::remove(used.begin(), used.end(), n), used.end()); used.push_back(n); a = cacheA[n]; nr = cacheN[n];
+  for (size_t i = 0; used.size() > 8 && i < used.size()-3;) {
+    const std::string o = used[i]; bool on = false; for (int k = 0; k < 3; k++) on |= atlAlb[k].s == cacheA[o].s; if (on) { i++; continue; }
+    REL(cacheA[o].s); REL(cacheN[o].s); cacheA.erase(o); cacheN.erase(o); used.erase(used.begin()+i);
+  }
 }
 const int AS = 16;   // enlargement of the 256x256 sprite atlas
 void R_LoadAtlas(const uint32_t* l) {
@@ -463,7 +482,6 @@ static std::map<std::wstring, Tex> txt;
 static std::map<int, HFONT> fonts;
 static Tex* textTex(const std::wstring& s, int h) {
   std::wstring key = s + L"|" + std::to_wstring(h); auto it = txt.find(key); if (it != txt.end()) return &it->second;
-  if (txt.size() > 800) { for (auto& k : txt) REL(k.second.s); txt.clear(); }
   HFONT& f = fonts[h]; if (!f) f = CreateFontW(-(int)(h*.74f), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
   HDC dc = CreateCompatibleDC(0); HGDIOBJ of = SelectObject(dc, f); RECT r = {}; UINT fl = DT_SINGLELINE|DT_NOPREFIX|DT_LEFT;
   for (wchar_t ch : s) if (ch >= 0x590 && ch < 0x600) { fl |= DT_RTLREADING; break; }
@@ -580,7 +598,12 @@ static void drawCube() {
 
 bool R_Init(HWND w, int W, int H) {
   QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); RW = W; RH = H; wnd1 = w; D3D_FEATURE_LEVEL fl;
-  HRESULT h = D3D11CreateDevice(0, D3D_DRIVER_TYPE_HARDWARE, 0, 0, 0, 0, D3D11_SDK_VERSION, &D, &fl, &C);
+  HRESULT h = E_FAIL;
+  if (!GetEnvironmentVariableW(L"AXHD_WARP", 0, 0)) {      // the variable forces the software device, to try a very slow PC
+    IDXGIFactory6* f6 = 0; IDXGIAdapter1* a = 0; if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&f6))) && SUCCEEDED(f6->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&a)))) h = D3D11CreateDevice(a, D3D_DRIVER_TYPE_UNKNOWN, 0, 0, 0, 0, D3D11_SDK_VERSION, &D, &fl, &C);      // laptops: the fast card
+    REL(a); REL(f6); if (FAILED(h) || fl < D3D_FEATURE_LEVEL_11_0) { REL(C); REL(D); h = D3D11CreateDevice(0, D3D_DRIVER_TYPE_HARDWARE, 0, 0, 0, 0, D3D11_SDK_VERSION, &D, &fl, &C); }
+  }
+  if (FAILED(h) || fl < D3D_FEATURE_LEVEL_11_0) { REL(C); REL(D); h = D3D11CreateDevice(0, D3D_DRIVER_TYPE_WARP, 0, 0, 0, 0, D3D11_SDK_VERSION, &D, &fl, &C); }
   if (FAILED(h) || fl < D3D_FEATURE_LEVEL_11_0) { logf("no Direct3D 11 device %08x", (unsigned)h); return false; }
   IDXGIDevice1* dd = 0; IDXGIAdapter* ad = 0; IDXGIFactory2* f2 = 0; DXGI_ADAPTER_DESC de;
   D->QueryInterface(IID_PPV_ARGS(&dd)); dd->SetMaximumFrameLatency(1); dd->GetAdapter(&ad); ad->GetDesc(&de); ad->GetParent(IID_PPV_ARGS(&f2));
@@ -594,8 +617,8 @@ bool R_Init(HWND w, int W, int H) {
   int ms = std::max(1, g_set.msaa); UINT ql = 0;
   while (ms > 1) { D->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, ms, &ql); if (ql) break; ms /= 2; }
   g_set.msaa = ms; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
-  int sm = g_set.quality >= 2 ? 4096 : 2048; rtShadow = mkRT(sm, sm, hdr, 1, true);
-  mkTargets(W, H); fullH = H;
+  fullW = W; fullH = H; lite = std::max(0, std::min(3, g_set.lite)); mkLite(); logf("targets ready, step %d, %.1f s", lite, R_Time());
+  { std::map<std::string, std::future<ID3DBlob*>> m; for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS", "psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo"}) m[s] = std::async(std::launch::async, compile, s, s[0] == 'v' ? "vs_5_0" : "ps_5_0"); early = std::move(m); }
   for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS"}) mkVS(s);
   for (const char* s : {"psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo"}) mkPS(s);
   cbF = mkCB(sizeof F); cbO = mkCB(112); cbC = mkCB(16);
@@ -615,11 +638,15 @@ bool R_Init(HWND w, int W, int H) {
     HR(D->CreateTexture2D(&d, 0, &cubeT)); HR(D->CreateShaderResourceView(cubeT, 0, &cubeS));
     drawCube();
   }
-  logf("renderer ready, msaa %d", ms); return true;
+  logf("renderer ready, msaa %d, %.1f s", MS, R_Time()); return true;
 }
 
 // ---------------------------------------------------------------- frame
-void R_Begin() { cmds.clear(); dyn.clear(); views.clear(); zCleared = false; }
+static const int txtMax = GetEnvironmentVariableW(L"AXHD_TEXT", 0, 0) ? 12 : 800;      // the variable makes it happen all the time, for a test
+void R_Begin() {
+  // only between frames: doing this while a frame was being put together left it pointing at freed pictures
+  if ((int)txt.size() > txtMax) { if (g_test) logf("text cache emptied"); SRV* n[8] = {}; C->PSSetShaderResources(0, 8, n); for (auto& k : txt) REL(k.second.s); txt.clear(); }
+  cmds.clear(); dyn.clear(); views.clear(); zCleared = false; }
 static void mul4(const float* a, const float* b, float* o) { float r[16]; for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { r[i*4+j] = 0; for (int k = 0; k < 4; k++) r[i*4+j] += a[i*4+k]*b[k*4+j]; } memcpy(o, r, 64); }
 static bool inv4(const float* m, float* o) {
   double a[4][8]; for (int i = 0; i < 4; i++) for (int j = 0; j < 8; j++) a[i][j] = j < 4 ? m[i*4+j] : (j-4 == i);
@@ -754,16 +781,16 @@ static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
     toMain(); if (k && !(moved && !memcmp(views[order[k]].cam, views[order[k-1]].cam, 12))) C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
     scene3D(v.first, v.last, false);
   }
-  C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); if (g_set.msaa > 1) C->ResolveSubresource(rtHDR.t, 0, rtMS.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
+  C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); if (MS > 1) C->ResolveSubresource(rtHDR.t, 0, rtMS.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
   C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {}; F.Fx[2] = has3 ? 1.f : 0.f; upCB(cbF, &F, sizeof F);
   if (has3) {
-    f4[0] = 2; upCB(cbC, f4, 16); fs(g_set.msaa > 1 ? "psDepthRes" : "psDepth1", rtDepth.r, rtDepth.w, rtDepth.h, {0, 0, 0, rtDepthMS.s}); fs("psAO", rtAO.r, rtAO.w, rtAO.h, {0, 0, 0, 0, rtDepth.s});
+    f4[0] = 2; upCB(cbC, f4, 16); fs(MS > 1 ? "psDepthRes" : "psDepth1", rtDepth.r, rtDepth.w, rtDepth.h, {0, 0, 0, rtDepthMS.s}); fs("psAO", rtAO.r, rtAO.w, rtAO.h, {0, 0, 0, 0, rtDepth.s});
     f4[0] = 1.f/rtAO.w; f4[1] = 0; upCB(cbC, f4, 16); fs("psAOBlur", rtAO2.r, rtAO.w, rtAO.h, {0, 0, rtAO.s, 0, rtDepth.s});
     f4[0] = 0; f4[1] = 1.f/rtAO.h; upCB(cbC, f4, 16); fs("psAOBlur", rtAO.r, rtAO.w, rtAO.h, {0, 0, rtAO2.s, 0, rtDepth.s});
   }
   for (int i = 0; i < 7; i++) { f4[0] = i == 0 ? 1.f : 0.f; upCB(cbC, f4, 16); fs("psDown", bloom[i].r, bloom[i].w, bloom[i].h, {i ? bloom[i-1].s : rtHDR.s}); }
   f4[1] = 1; upCB(cbC, f4, 16); C->OMSetBlendState(bsAdd, 0, ~0u); for (int i = 5; i >= 0; i--) fs("psUp", bloom[i].r, bloom[i].w, bloom[i].h, {bloom[i+1].s}); C->OMSetBlendState(bsOff, 0, ~0u);
-  fs("psFinal", target, RW*fullH/RH, fullH, {rtHDR.s, bloom[0].s, rtAO.s});
+  fs("psFinal", target, fullW, fullH, {rtHDR.s, bloom[0].s, rtAO.s});
   C->IASetInputLayout(IL); C->VSSetShader(VS["vs2D"], 0, 0);
   for (int i = 0; i < (int)cmds.size() && !alone; i++) {
     const Cmd& c = cmds[i];
@@ -773,15 +800,30 @@ static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
     drawCmd(c);
   }
 }
+static void sized(bool on) { RW = on ? rtMS.w : fullW; RH = on ? rtMS.h : fullH; }      // the 3D picture may be smaller than the screen
 static void renderSecond(int last, bool has3) {
   // an extra view costs as much as the main one: above 1200 lines it is drawn at two thirds of the size. One board over both screens stays sharp.
-  if (!R_inLevel || RH <= 1200 || (g_set.dual == 2 && G_CamWeight() < .5f)) { renderEye(rtBack2.r, last, has3); return; }
+  if (lite || !R_inLevel || RH <= 1200 || (g_set.dual == 2 && G_CamWeight() < .5f)) { renderEye(rtBack2.r, last, has3); return; }
   static RT low[16]; static int LW, LH; RT* all[16] = {&rtMS, &rtHDR, &rtDepthMS, &rtDepth, &rtAO, &rtAO2, &rtRefl, &rtReflD}, keep[16]; for (int i = 0; i < 7; i++) all[8+i] = &bloom[i]; all[15] = 0;
   int w = RW, h = RH; for (int i = 0; i < 15; i++) keep[i] = *all[i];
   if (!low[0].r) { LW = RW*2/3 & ~1; LH = RH*2/3 & ~1; mkTargets(LW, LH); for (int i = 0; i < 15; i++) low[i] = *all[i]; }
   for (int i = 0; i < 15; i++) *all[i] = low[i]; RW = LW; RH = LH; renderEye(rtBack2.r, last, has3); RW = w; RH = h; for (int i = 0; i < 15; i++) *all[i] = keep[i];
 }
+// A PC that cannot keep up gets a lighter picture, step by step. Text and read-outs stay at full size.
+static void watchSpeed() {
+  static double last = 0; static int n = 0, slow = 0, bad = 0, skip = 10; static float sum = 0, before = 0; LARGE_INTEGER q; QueryPerformanceCounter(&q); double now = q.QuadPart/(double)qf.QuadPart; float dt = (float)(now-last); last = now;
+  if (dt > 3 || skip > 0) { skip -= dt > .1f ? 3 : 1; return; }      // loading, or back from the background
+  n++; sum += dt; slow += dt > 1/38.f; if (sum < 1 || n < 4) return; float avg = sum/n; bad = slow*2 > n ? bad+1 : 0; n = slow = 0; sum = 0;
+  if (bad < 2 || lite >= 3) return; bad = 0; if (before > 0 && avg > before*.9f) return;      // the last step did not help: the card is not what is slow
+  before = avg; lite = std::min(3, lite+(avg > .09f ? 2 : 1)); mkLite(); g_set.lite = lite; SaveSettings(); skip = 5; logf("slow (%.0f ms a frame): picture lightened to step %d", avg*1000, lite);
+}
+static void lost(HRESULT h) {
+  if (h != DXGI_ERROR_DEVICE_REMOVED && h != DXGI_ERROR_DEVICE_RESET) return; logf("graphics device lost %08x, reason %08x", (unsigned)h, (unsigned)D->GetDeviceRemovedReason());
+  g_set.lite = std::min(3, lite+1); SaveSettings(); ShowWindow(wnd1, SW_HIDE); if (wnd2) ShowWindow(wnd2, SW_HIDE);
+  MessageBoxW(0, g_set.hebrew ? L"כרטיס המסך הפסיק להגיב והתאפס.\nהפעילו את המשחק שוב. הגרפיקה תהיה קלה יותר." : L"The graphics card stopped responding and was reset.\nPlease start the game again. The graphics will be lighter.", L"AirXonix HD", MB_ICONWARNING|MB_TOPMOST|(g_set.hebrew ? MB_RTLREADING|MB_RIGHT : 0)); ExitProcess(1);
+}
 void R_End() {
+  if (g_lastFrame) watchSpeed(); g_lastFrame = GetTickCount();
   int last = -1; bool has3 = false;
   for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type <= C_SPR) { last = i; has3 = true; }
   if (last < 0) for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type == C_2D && cmds[i].lit) last = i;
@@ -799,12 +841,12 @@ void R_End() {
   if (g_set.stereo && !rtEye[0].r) for (RT& e : rtEye) e = mkRT(RW, RH, DXGI_FORMAT_R8G8B8A8_UNORM);
   twoNow = g_set.dual && openSecond();
   if (g_set.stereo) {
-    for (int e = 0; e < 2; e++) { eyeSide = e ? 1.f : -1.f; renderEye(rtEye[e].r, last, has3); }
-    eyeSide = 0; C->OMSetRenderTargets(0, 0, 0); C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {(float)g_set.stereo}; upCB(cbC, f4, 16); fs("psStereo", rtBack.r, RW, RH, {rtEye[0].s, rtEye[1].s});
-  } else renderEye(rtBack.r, last, has3);
+    sized(true); for (int e = 0; e < 2; e++) { eyeSide = e ? 1.f : -1.f; renderEye(rtEye[e].r, last, has3); }
+    sized(false); eyeSide = 0; C->OMSetRenderTargets(0, 0, 0); C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {(float)g_set.stereo}; upCB(cbC, f4, 16); fs("psStereo", rtBack.r, RW, RH, {rtEye[0].s, rtEye[1].s});
+  } else { sized(true); renderEye(rtBack.r, last, has3); sized(false); }
   const bool two = twoNow; if (!two && wnd2 && IsWindowVisible(wnd2)) ShowWindow(wnd2, SW_HIDE);
-  if (two) { setSamplers(); C->RSSetState(rsNo); pass2 = true; renderSecond(last, has3); pass2 = false; }
+  if (two) { setSamplers(); C->RSSetState(rsNo); pass2 = true; sized(true); renderSecond(last, has3); sized(false); pass2 = false; }
   if (shotPath.size()) { saveShot(rtBack.t, shotPath); if (two && g_test) saveShot(rtBack2.t, shotPath+L"_2.png"); shotPath.clear(); }
   if (two) SC2->Present(0, 0);
-  SC->Present(g_set.vsync && !g_test ? 1 : 0, 0);
+  lost(SC->Present(g_set.vsync && !g_test ? 1 : 0, 0));
 }

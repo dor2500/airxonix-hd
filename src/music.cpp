@@ -13,6 +13,7 @@ template <class T> static void drop(T*& p) { if (p) p->Release(); p = 0; }
 
 static bool decode(const std::wstring& f, int start) {
   static int from = 0; if (loaded == f && from == start && pcm.size()) return true;
+  static HMODULE mf = LoadLibraryW(L"mfplat.dll"), mr = LoadLibraryW(L"mfreadwrite.dll"); if (!mf || !mr) { logf("music: this Windows has no media features"); return false; }
   pcm.clear(); loaded = f; from = start; HRESULT co = CoInitializeEx(0, COINIT_MULTITHREADED); HRESULT h = MFStartup(MF_VERSION, MFSTARTUP_LITE);
   if (FAILED(h)) { logf("music: Media Foundation %08x", (unsigned)h); if (SUCCEEDED(co)) CoUninitialize(); return false; }
   IMFSourceReader* r = 0; IMFMediaType *t = 0, *c = 0; WAVEFORMATEX* w = 0; UINT32 n = 0; const DWORD A = (DWORD)MF_SOURCE_READER_FIRST_AUDIO_STREAM;
