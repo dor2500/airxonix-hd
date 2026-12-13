@@ -164,6 +164,58 @@ void buildModels() {
   b.mat(0xff6a20, .45f).cap(0, -.2f, -.3f, 0, .38f, -.22f, .22f, .24f); b.mat(0xf4f0ff, .35f).ell(0, .12f, -.06f, .12f, .2f, .13f); b.mat(0xa8e020, .4f).ell(0, .16f, -.56f, .27f, .28f, .15f, .5f);                                    // jacket and courier box
   b.mat(0x18a8a0, .15f, .1f).ell(0, .86f, -.14f, .39f, .37f, .4f); b.mat(0x4a2890, .05f, .6f, .1f).ell(0, .85f, .06f, .31f, .19f, .25f, .8f); b.mat(0xa8e020, .2f).ell(0, 1.2f, -.14f, .06f, .07f, .34f);                              // helmet, visor, crest
   b.mat(0x8a50e0, .5f).cap(0, .66f, -.46f, 0, .4f, -.78f, .13f, .1f, 12); b.cap(0, .4f, -.78f, .05f, .22f, -1.02f, .1f, .03f, 12); m = b.done(); H[12] = {{m, 0}};
+  // 13 witch on a broom
+  b.mat(0x7a4820, .55f).cap(0, -.42f, -.85f, 0, -.38f, 1.25f, .065f, .05f);
+  for (int i = 0; i < 9; i++) { float a = i*2*PI/9, r = i == 0 ? 0.f : .18f; b.mat(i & 1 ? 0xd8a830 : 0xeec848, .7f).cap(0, -.42f, -.8f, cosf(a)*r, -.42f+sinf(a)*r, -1.55f, .09f, .025f, 10); }
+  b.mat(0xffd040, .2f, .7f).tor(-.38f, .085f, .025f, 16);
+  b.mat(0xc050ff, .1f, 0, 1).ell(0, -.56f, 1.2f, .11f, .14f, .11f);
+  b.mat(0x6a20b0, .45f).lathe({{0, -.4f}, {.44f, -.38f}, {.34f, .15f}, {.24f, .52f}, {0, .54f}}, 28);
+  b.mat(0xf4d0b0, .5f).ell(0, .74f, .06f, .24f, .24f, .24f);
+  for (int s : {-1, 1}) { eye(b, s*.1f, .78f, .24f, .065f, 0x30d060); b.mat(0x6a20b0, .45f).cap(s*.22f, .34f, .04f, s*.16f, -.2f, .44f, .09f, .06f, 12); }
+  b.mat(0x281040, .5f).lathe({{.48f, .92f}, {.26f, .96f}, {.2f, 1.28f}, {.02f, 1.72f}}, 28);
+  b.mat(0xffd040, .2f, .8f).tor(.97f, .27f, .03f, 24);
+  m = b.done(); H[13].push_back({m, 0});
+  b.mat(0x9030e0, .45f, 0, .2f).cap(0, .42f, -.18f, 0, .15f, -.95f, .18f, .32f, 14);
+  m = b.done(); H[13].push_back({m, 4});
+  // 14 jet dinosaur
+  b.mat(0x28a840, .35f).ell(0, 0, 0, .54f, .56f, .72f);
+  b.mat(0xf0d878, .4f).ell(0, -.12f, .14f, .42f, .44f, .62f);
+  b.mat(0x28a840, .35f).cap(0, .28f, .34f, 0, .78f, .68f, .34f, .28f);
+  b.ell(0, .86f, .94f, .38f, .32f, .48f);
+  b.mat(0x228e36, .35f).ell(0, .66f, 1.02f, .32f, .16f, .4f);
+  for (int i = -2; i <= 2; i++) b.mat(0xffffff, .2f).cap(i*.1f, .74f, 1.32f, i*.1f, .6f, 1.34f, .04f, .01f, 8);
+  for (int s : {-1, 1}) {
+    eye(b, s*.24f, .98f, 1.02f, .14f, 0xff7010);
+    b.mat(0x28a840, .35f).cap(s*.44f, .16f, .44f, s*.52f, -.04f, .74f, .1f, .06f, 10);
+    b.cap(s*.36f, -.4f, -.05f, s*.4f, -.84f, .05f, .2f, .15f, 12);
+    b.mat(0xf0d878, .35f).ell(s*.42f, -.92f, .18f, .18f, .09f, .24f);
+    b.mat(0x8894a8, .2f, .9f).cap(s*.26f, .46f, -.58f, s*.26f, -.2f, -.64f, .17f, .17f);
+    b.mat(0xff8020, .15f, 0, 1).cap(s*.26f, -.32f, -.66f, s*.26f, -.92f, -.74f, .13f, .02f);
+  }
+  for (int i = 0; i < 6; i++) b.mat(0xff7a20, .3f).cap(0, .96f-i*.22f, .52f-i*.24f, 0, 1.2f-i*.22f, .42f-i*.24f, .09f, .015f, 10);
+  m = b.done(); H[14].push_back({m, 0});
+  b.mat(0x28a840, .35f).cap(0, -.06f, -.45f, 0, .05f, -1.25f, .28f, .06f, 14);
+  m = b.done(); H[14].push_back({m, 9});
+  // 15 space knight
+  b.mat(0xd0d8e8, .18f, .9f).ell(0, .04f, 0, .56f, .62f, .42f, .65f);
+  b.mat(0x2060e0, .25f, .4f).ell(0, .08f, .12f, .44f, .42f, .38f, .55f);
+  b.mat(0xffd040, .15f, .85f).tor(.46f, .36f, .06f, 24);
+  b.mat(0xd0d8e8, .18f, .9f).ell(0, .94f, 0, .44f, .46f, .44f, .75f);
+  b.mat(0x101824, .06f).ell(0, .96f, .28f, .32f, .18f, .2f, .5f);
+  b.mat(0x40f0ff, .1f, 0, 1).ell(0, .96f, .45f, .24f, .07f, .06f);
+  b.mat(0x2060e0, .25f).cap(0, 1.36f, .05f, 0, 1.56f, -.42f, .1f, .04f, 12);
+  for (int s : {-1, 1}) {
+    b.mat(0xd0d8e8, .18f, .9f).ell(s*.58f, .36f, 0, .22f, .2f, .22f);
+    b.cap(s*.56f, .2f, 0, s*.78f, -.18f, .35f, .14f, .12f);
+    b.cap(s*.26f, -.48f, 0, s*.3f, -1.0f, -.04f, .18f, .15f);
+    b.mat(0x2060e0, .3f).ell(s*.31f, -1.12f, .06f, .17f, .11f, .24f, .7f);
+    b.mat(0x40e8ff, .15f, 0, 1).cap(s*.22f, -.32f, -.48f, s*.22f, -.88f, -.56f, .11f, .02f);
+  }
+  b.mat(0xffd040, .2f, .8f).cap(.78f, -.18f, .35f, .78f, -.18f, .62f, .06f, .06f, 10);
+  b.mat(0x40f0ff, .05f, 0, 1).cap(.78f, -.18f, .64f, .78f, -.04f, 1.58f, .045f, .015f, 12);
+  m = b.done(); H[15].push_back({m, 0});
+  b.mat(0x2060e0, .4f).cap(0, .4f, -.36f, 0, -.4f, -1.05f, .26f, .44f, 14);
+  m = b.done(); H[15].push_back({m, 4});
   // the heist: a sack with a crystal, the patrol and its two lamps, and the depot
   b.mat(0xc88a40, .7f).lathe({{.02f, -.62f}, {.5f, -.58f}, {.64f, -.3f}, {.58f, .05f}, {.26f, .32f}, {.34f, .5f}, {.02f, .52f}}, 28); b.mat(0x4a2890, .4f).tor(.33f, .27f, .06f, 24); b.mat(0x30e8b0, .08f, .1f, .7f); b.at(0, .62f, 0, 0, .4f); b.lathe({{.01f, -.2f}, {.3f, .1f}, {.2f, .28f}, {.01f, .3f}}, 6); b.at(); b.mat(0xffd040, .2f, .6f); for (int i = 0; i < 5; i++) { float a = i*1.2566f; b.ell(cosf(a)*.66f, -.56f, sinf(a)*.66f, .14f, .05f, .14f, 1, 14); } M.loot = b.done();
   b.mat(0xe8ecf4, .25f, .2f).ell(0, 0, 0, .46f, .2f, .95f, .75f); b.mat(0x203060, .3f, .2f).ell(0, -.03f, 0, .5f, .12f, .6f, .6f); b.mat(0x101828, .05f, .7f).ell(0, .17f, .1f, .3f, .18f, .42f, .8f); for (int s : {-1, 1}) { b.mat(0x203060, .3f, .3f).ell(s*.62f, -.04f, -.4f, .2f, .13f, .38f); b.mat(0x60c8ff, .1f, 0, 1).ell(s*.62f, -.04f, -.8f, .13f, .08f, .05f); b.mat(0xfff0c0, .1f, 0, 1).ell(s*.26f, 0, .86f, .09f, .06f, .06f); } b.mat(0x9098a8, .3f, .5f).ell(0, .35f, 0, .34f, .035f, .09f, .5f); M.patrol = b.done();

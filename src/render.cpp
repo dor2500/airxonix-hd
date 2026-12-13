@@ -480,9 +480,11 @@ void R_TLQuads(const TLVert* v, int n) {
 
 // ---------------------------------------------------------------- text
 static std::map<std::wstring, Tex> txt;
+static std::map<std::wstring, uint64_t> txtAge;
+static uint64_t txtFrame = 0;
 static std::map<int, HFONT> fonts;
 static Tex* textTex(const std::wstring& s, int h) {
-  std::wstring key = s + L"|" + std::to_wstring(h); auto it = txt.find(key); if (it != txt.end()) return &it->second;
+  std::wstring key = s + L"|" + std::to_wstring(h); auto it = txt.find(key); if (it != txt.end()) { txtAge[key] = txtFrame; return &it->second; }
   HFONT& f = fonts[h]; if (!f) f = CreateFontW(-(int)(h*.74f), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
   HDC dc = CreateCompatibleDC(0); HGDIOBJ of = SelectObject(dc, f); RECT r = {}; UINT fl = DT_SINGLELINE|DT_NOPREFIX|DT_LEFT;
   for (wchar_t ch : s) if (ch >= 0x590 && ch < 0x600) { fl |= DT_RTLREADING; break; }
@@ -492,6 +494,7 @@ static Tex* textTex(const std::wstring& s, int h) {
   SetBkMode(dc, TRANSPARENT); SetTextColor(dc, 0xffffff); RECT q = {h/4, h/8, w, H}; DrawTextW(dc, s.c_str(), -1, &q, fl|DT_NOCLIP); GdiFlush();
   Img i; i.w = w; i.h = H; i.p.resize(w*H); for (int k = 0; k < w*H; k++) i.p[k] = 0xffffff | (px[k] & 255) << 24;
   SelectObject(dc, ob); SelectObject(dc, of); DeleteObject(bm); DeleteDC(dc);
+  txtAge[key] = txtFrame;
   return &(txt[key] = mkTex(i, 1));
 }
 void R_TextAt(const std::wstring& s, float x, float y, int h, uint32_t col, int align, float alpha) {
@@ -612,8 +615,9 @@ bool R_Init(HWND w, int W, int H) {
   DWORD_PTR pm = 0, sm0 = 0; GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm0); int cores = 0; for (; pm; pm &= pm-1) cores++;
   if (soft) { const int top = cores <= 4 ? 540 : 720; if (H > top) { W = W*top/H & ~1; H = top; RW = W; RH = H; } }
   logf("GPU: %ls, %dx%d", de.Description, W, H);
-  DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Width = W; sd.Height = H; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+  DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Width = W; sd.Height = H; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 3; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
   h = f2->CreateSwapChainForHwnd(D, w, &sd, 0, 0, &SC);
+  if (FAILED(h)) { sd.BufferCount = 2; h = f2->CreateSwapChainForHwnd(D, w, &sd, 0, 0, &SC); }
   if (FAILED(h)) { sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD; sd.BufferCount = 1; h = f2->CreateSwapChainForHwnd(D, w, &sd, 0, 0, &SC); }
   if (FAILED(h)) { logf("swap chain %08x", (unsigned)h); return false; }
   f2->MakeWindowAssociation(w, DXGI_MWA_NO_ALT_ENTER); REL(f2); REL(ad); REL(dd);
@@ -648,8 +652,16 @@ bool R_Init(HWND w, int W, int H) {
 // ---------------------------------------------------------------- frame
 static const int txtMax = GetEnvironmentVariableW(L"AXHD_TEXT", 0, 0) ? 12 : 800;      // the variable makes it happen all the time, for a test
 void R_Begin() {
-  // only between frames: doing this while a frame was being put together left it pointing at freed pictures
-  if ((int)txt.size() > txtMax) { if (g_test) logf("text cache emptied"); SRV* n[8] = {}; C->PSSetShaderResources(0, 8, n); for (auto& k : txt) REL(k.second.s); txt.clear(); }
+  txtFrame++;
+  // evict only stale text entries between frames so active HUD labels never stutter
+  if ((int)txt.size() > txtMax) {
+    SRV* n[8] = {}; C->PSSetShaderResources(0, 8, n);
+    for (auto it = txt.begin(); it != txt.end();) {
+      if (txtFrame - txtAge[it->first] > 120 || (int)txt.size() > txtMax + 200) { REL(it->second.s); txtAge.erase(it->first); it = txt.erase(it); }
+      else ++it;
+    }
+    if (g_test) logf("text cache trimmed to %d", (int)txt.size());
+  }
   cmds.clear(); dyn.clear(); views.clear(); zCleared = false; }
 static void mul4(const float* a, const float* b, float* o) { float r[16]; for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) { r[i*4+j] = 0; for (int k = 0; k < 4; k++) r[i*4+j] += a[i*4+k]*b[k*4+j]; } memcpy(o, r, 64); }
 static bool inv4(const float* m, float* o) {

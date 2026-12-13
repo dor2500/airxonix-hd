@@ -3,9 +3,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <algorithm>
-const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף", L"וגה, רוכבת הרחפת"};
-const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark", L"Vega, scooter courier"};
-static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff, 0xff50e0};
+#include <mutex>
+#include <thread>
+const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף", L"וגה, רוכבת הרחפת", L"מכשפה על מטאטא", L"דינוזאור סילון", L"אביר חלל"};
+const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark", L"Vega, scooter courier", L"Witch on a broom", L"Jet dinosaur", L"Space knight"};
+static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff, 0xff50e0, 0xb050ff, 0x50e860, 0x40e8ff};
 float R_PlaneY = 0.0005f;      // floor of the open area
 
 // game state that the additions read
@@ -96,7 +98,7 @@ static std::wstring song() {      // the player's own file if one was chosen, ot
 }
 static void partyEnd() { if (partyT <= 0) return; partyT = 0; Music_Stop(); G(float, 0x515a6c) = 1; }
 static void party() {
-  if (partyT > 0) { partyEnd(); return; } partyT = 17; std::wstring f = song(); if (!Music_Play(f, f == g_set.song ? g_set.songStart : 0) && g_set.song.size()) Music_Play(g_dir+L"music\\party.mp3");
+  if (partyT > 0) { partyEnd(); return; } partyT = 20; std::wstring f = song(); if (!Music_Play(f, f == g_set.song ? g_set.songStart : 0) && g_set.song.size()) Music_Play(g_dir+L"music\\party.mp3");
   confetti(HERO[0], .02f, HERO[2], 60); toast(L"נפלתם בפח! מסיבה!", L"You got tricked! Party time!", 0xff80e0);
 }
 
@@ -441,7 +443,7 @@ void G_FrameEnd() {
   }
   static bool f2 = false; bool k = (GetAsyncKeyState(VK_F4) & 0x8000) && GetForegroundWindow() == G(HWND, gm::HWND_) && !g_test;
   if (k && !f2) { g_set.hero = (g_set.hero+1) % HEROES; SaveSettings(); toast(kHeroHe[g_set.hero], kHeroEn[g_set.hero], 0xffffff); }
-  f2 = k; if (!built) { built = true; buildModels(); srand(GetTickCount()); }
+  f2 = k; if (!built) { built = true; buildModels(); srand(GetTickCount()); std::wstring f = song(); Music_Preload(f, f == g_set.song ? g_set.songStart : 0); }
 }
 // Replaces the game's own "was the player hit?" test, so nothing can slip in between the shield and the check.
 static int __cdecl hKilled() {
@@ -463,6 +465,13 @@ void LoadSettings() {
   s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0; s.lite = gi(L"lite", 0);
   wchar_t b[MAX_PATH] = L""; GetPrivateProfileStringW(L"hd", L"song", L"", b, MAX_PATH, ini().c_str()); s.song = b; s.songStart = std::max(0, gi(L"songstart", 0));
 }
+static std::mutex saveMtx;
 void SaveSettings() {
-  Settings& s = g_set; si(L"width", s.w); si(L"height", s.h); si(L"fullscreen", s.fullscreen); si(L"vsync", s.vsync); si(L"quality", s.quality); si(L"hebrew", s.hebrew); si(L"hero", s.hero); si(L"extras", s.extras); si(L"msaa", s.msaa); si(L"view", s.view); si(L"stereo", s.stereo); si(L"depth", s.depth); si(L"mood", s.mood); si(L"dual", s.dual); si(L"heist", s.heist); si(L"lite", s.lite); si(L"songstart", s.songStart); WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), ini().c_str());
+  Settings s = g_set; std::wstring path = ini();
+  std::thread([s, path]() {
+    std::lock_guard<std::mutex> lk(saveMtx);
+    auto wr = [&](const wchar_t* k, int v) { WritePrivateProfileStringW(L"hd", k, std::to_wstring(v).c_str(), path.c_str()); };
+    wr(L"width", s.w); wr(L"height", s.h); wr(L"fullscreen", s.fullscreen); wr(L"vsync", s.vsync); wr(L"quality", s.quality); wr(L"hebrew", s.hebrew); wr(L"hero", s.hero); wr(L"extras", s.extras); wr(L"msaa", s.msaa); wr(L"view", s.view); wr(L"stereo", s.stereo); wr(L"depth", s.depth); wr(L"mood", s.mood); wr(L"dual", s.dual); wr(L"heist", s.heist); wr(L"lite", s.lite); wr(L"songstart", s.songStart);
+    WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), path.c_str());
+  }).detach();
 }
