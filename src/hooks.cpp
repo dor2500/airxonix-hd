@@ -98,7 +98,7 @@ static void testTick() {
 // ---- frame
 static int __cdecl hBegin() {
   __asm { emms }
-  ((void(__cdecl*)())0x409770)();                                  // the game's message pump
+  ((void(__cdecl*)())0x409770)(); R_Pump();                        // the game's message pump
   if (G(int, gm::REACT)) { if (G(int, 0x515a58)) { ((void(__cdecl*)())0x40a030)(); G(int, 0x515a64) = 0; } G(int, gm::REACT) = 0; }
   if (g_test) testTick();
   R_Begin(); return 1;

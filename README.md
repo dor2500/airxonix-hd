@@ -15,9 +15,14 @@
 - **גרפיקה:** מנוע Direct3D 11 חדש עם תאורה וצללים רכים, השתקפויות, חומרים מפורטים והחלקת קצוות. רוב הטקסטורות נוצרו מחדש.
 - **מסך רחב:** תמונה מלאה ב-16:9, בלי מתיחה ובלי פסים שחורים.
 - **עברית:** תפריטים, הוראות, הודעות וחלון הפעלה. אפשר לעבור לאנגלית בחלון ההפעלה.
-- **שש דמויות:** הכלי המקורי, רובוט, דבורה, חתול מעופף, חייזר ומסוק.
-- **אויבים ומכשולים:** עין עוקבת, רוח רפאים שנעלמת, מסורים, לייזר, רחפן שמטיל פצצות ואיים בלוח.
-- **כוחות:** מגן, הקפאה ופצצה חכמה.
+- **תלת־ממד:** ארבע מצלמות (קלאסית, קרובה, מבט טייס ותא טייס) עם מפה קטנה, ותמיכה במשקפי אדום־תכלת ובתצוגה צד־לצד.
+- **שני מסכים:** לוח אחד ענק שנפרש על שני המסכים, או זווית נוספת במסך השני.
+- **12 דמויות:** הכלי המקורי, רובוט, דבורה, חתול מעופף, חייזר, מסוק, דרקון, פינגווין סילון, אסטרונאוט, חד־קרן מכונף, מטוס דו־כנפי וכריש מעופף.
+- **בוס:** תמנון ענק בכל שלב חמישי. ממלאים שטח כדי להביס אותו.
+- **אויבים ומכשולים:** עין עוקבת, רוח רפאים שנעלמת, מסורים, לייזר, רחפן שמטיל פצצות, משגר טילים, מערבולת ואיים בלוח.
+- **כוחות:** מגן, הקפאה, פצצה חכמה, טורבו, תוספת זמן, ניקוד כפול, חיים נוספים ומתנת מסיבה.
+- **מסיבה:** רקדנים, אורות ומנגינה מקורית. בחלון ההפעלה אפשר לבחור קובץ MP3 משלכם.
+- **אווירה:** יום, שקיעה, לילה וזוהר צפוני.
 
 אפשר לכבות את האויבים, המכשולים והכוחות החדשים בחלון ההפעלה ולשחק במשחק המקורי עם הגרפיקה החדשה.
 
@@ -29,6 +34,10 @@
 | Esc | השהיה |
 | F2 / F3 | שמירה / טעינה |
 | F4 | החלפת דמות |
+| F5 | החלפת מצלמה |
+| F6 | משקפי תלת־ממד |
+| F7 | מסיבה |
+| F8 | מסך אחד או שניים |
 | F12 | צילום מסך |
 
 ## התקנה
@@ -36,6 +45,8 @@
 1. מורידים את קובץ ה-setup מעמוד [Releases](../../releases/latest) ומפעילים.
 2. מאשרים את התיקייה של המשחק המקורי (בדרך כלל היא מזוהה לבד).
 3. משחקים מהקיצור שעל שולחן העבודה.
+
+במבט טייס ובתא הטייס החצים יחסיים לכיוון הטיסה: ימינה ושמאלה פונים.
 
 הקובץ אינו חתום דיגיטלית, ולכן Windows עשוי להציג אזהרה. דרושים Windows 10 או 11 וכרטיס מסך עם תמיכה ב-Direct3D 11.
 
@@ -45,9 +56,13 @@
 
 | | |
 |---|---|
+| ![](docs/pilot-view.jpg) | ![](docs/party.jpg) |
+| ![](docs/cockpit.jpg) | ![](docs/astronaut.jpg) |
 | ![](docs/level-12.jpg) | ![](docs/level-8.jpg) |
 | ![](docs/laser-and-shield.jpg) | ![](docs/cat.jpg) |
 | ![](docs/ufo.jpg) | ![](docs/menu.jpg) |
+
+![Two screens](docs/two-screens.jpg)
 
 ![Characters](docs/heroes.jpg)
 
@@ -55,7 +70,7 @@
 
 ## English
 
-A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescreen, a full Hebrew translation (English is still available), six playable characters, new enemies, obstacles and power-ups.
+A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescreen, a full Hebrew translation (English is still available), twelve playable characters, four cameras including a cockpit, 3D glasses modes, play across two monitors, a boss every fifth level, new enemies, obstacles and power-ups.
 
 **You need your own installed copy of the full AirXonix 1.37.** No file of the original game is in this repository or in the installer. The installer finds your copy, copies it to a new folder and adds the upgrade there. Your original installation is not changed.
 
@@ -67,7 +82,7 @@ A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescr
 ./build.ps1
 ```
 
-This writes `build\ddraw.dll`. Put it with the `hd` folder next to the game's `program.exe`. The setup script is `installer\AirXonixHD.iss` (Inno Setup 6). `tools\make_art.py` generates the textures.
+This writes `build\ddraw.dll`. Put it with the `hd` folder next to the game's `program.exe`. The setup script is `installer\AirXonixHD.iss` (Inno Setup 6). `tools\make_art.py` generates the textures and `tools\make_music.py` the party tune.
 
 ## Credits
 

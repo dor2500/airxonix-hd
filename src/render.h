@@ -7,11 +7,15 @@ struct ID3D11ShaderResourceView;
 void logf(const char* f, ...);
 extern bool g_test;                    // scripted test run (hd_test.txt present)
 extern std::wstring g_dir;             // "...\hd\" folder next to the game
-struct Settings { int w = 0, h = 0, fullscreen = 1, vsync = 1, quality = 2, hebrew = 1, hero = 0, extras = 1, msaa = 4; };
+struct Settings { int w = 0, h = 0, fullscreen = 1, vsync = 1, quality = 2, hebrew = 1, hero = 0, extras = 1, msaa = 4, view = 0, stereo = 0, depth = 100, mood = 1, dual = 0; int songStart = 0; std::wstring song; };
+enum { HEROES = 12 };
+extern const wchar_t* const kHeroHe[HEROES]; extern const wchar_t* const kHeroEn[HEROES];
 extern Settings g_set;
 void LoadSettings();
 void SaveSettings();
 bool Launcher(HINSTANCE);
+bool Music_Play(const std::wstring& file, int startSecond = 0);   // music.cpp
+void Music_Stop();
 void hEnumRefresh();                   // tells the game about a changed resolution
 
 struct Vtx { float p[3], n[3], uv[2], c[4]; };
@@ -48,6 +52,17 @@ int R_CreateMesh(const std::vector<Vtx>& v);
 void R_DrawOwn(int id, const M34& w, const float* tint, float emis);   // own models carry colour and material per vertex
 void R_Icon(const wchar_t* name, float x, float y, float size, float alpha);
 void R_Panel(float x, float y, float w, float h, float radius, uint32_t col, float alpha);
+struct Spark { float p[3], size, c[3]; };
+void R_Sparks(const Spark* s, int n);  // soft additive dots
+void R_Walls(const unsigned char* map);  // block sides the classic camera never sees
+void R_Mood(int m);                    // sky and light of the level
+void R_Lamp(int i, const float* pos, float radius, float r, float g, float b);
+void R_Map(const uint32_t* px, int n, float x, float y, float size, float alpha);   // n x n picture, replaced every frame
+bool G_Camera(float* cam, float* m, float* f, bool second = false);   // 3D views: replaces the game's camera; false = keep it
+float G_CamWeight();                   // 0 the classic camera, 1 one of the 3D views
+bool R_SecondMonitor(RECT* r);           // the screen next to the one the game is on
+void R_Pump();                         // messages of the second window
+extern float R_focus[3];               // the point that stereo glasses show at screen depth
 extern bool R_inLevel;                 // a level is on screen: draw the endless sea
 extern float R_levelMsg;               // brightness of the "Level n" announcement this frame
 extern int R_hudSeen;                  // the game asked for its corner read-outs this frame

@@ -24,9 +24,11 @@ static ID3D11Device* D;
 static ID3D11DeviceContext* C;
 static IDXGISwapChain1* SC;
 static int RW, RH;
+static int fullH;      // RH is smaller while the overview on the second screen is drawn
+static HWND wnd1;
 
 struct RT { ID3D11Texture2D* t = 0; ID3D11RenderTargetView* r = 0; SRV* s = 0; ID3D11DepthStencilView* d = 0; int w = 0, h = 0; };
-static RT rtBack, rtMS, rtHDR, rtDepthMS, rtDepth, rtAO, rtAO2, rtShadow, rtRefl, rtReflD, bloom[7];
+static RT rtBack, rtMS, rtHDR, rtDepthMS, rtDepth, rtAO, rtAO2, rtShadow, rtRefl, rtReflD, bloom[7], rtEye[2];
 static ID3D11Texture2D* cubeT;
 static SRV* cubeS;
 static ID3D11Buffer *cbF, *cbO, *cbC, *vbDyn;
@@ -36,7 +38,7 @@ static std::map<std::string, ID3D11VertexShader*> VS;
 static std::map<std::string, ID3D11PixelShader*> PS;
 static ID3D11SamplerState *sAniso, *sLin, *sCmp, *sWrap;
 static ID3D11RasterizerState *rsNo, *rsShadow;
-static ID3D11DepthStencilState *dsZ, *dsAlways, *dsOff;
+static ID3D11DepthStencilState *dsZ, *dsTest, *dsAlways, *dsOff;
 static ID3D11BlendState *bsOff, *bsAdd, *bsAlpha;
 
 static Tex atlAlb[4], atlNrm[4], texWhite, texFlat;
@@ -53,7 +55,7 @@ struct Cmd {
   GpuMesh* m; UINT v0, n; M34 w; SRV* tex; bool cast; float mat[4];
 };
 // The game switches camera and light inside a frame; every switch starts a new view.
-struct View { float cam[3], m[9], f, sun[3], amb; int first, last; bool floor; };
+struct View { float cam[3], m[9], f, cam0[3], m0[9], f0, sun[3], amb; int first, last; bool floor; };
 static std::vector<View> views;
 static bool zCleared = false;
 static std::vector<Cmd> cmds;
@@ -91,6 +93,13 @@ static RT mkRT(int w, int h, DXGI_FORMAT f, int ms = 1, bool depth = false, int 
     HR(D->CreateDepthStencilView(r.t, &dv, &r.d));
   } else HR(D->CreateRenderTargetView(r.t, 0, &r.r));
   return r;
+}
+static void mkTargets(int W, int H) {      // everything that is drawn at screen size
+  const int ms = g_set.msaa; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
+  rtMS = mkRT(W, H, hdr, ms); rtHDR = ms > 1 ? mkRT(W, H, hdr) : rtMS; rtDepthMS = mkRT(W, H, hdr, ms, true);
+  rtDepth = mkRT(W/2, H/2, DXGI_FORMAT_R32_FLOAT); rtAO = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM); rtAO2 = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM);
+  rtRefl = mkRT(W/2, H/2, hdr, 1, false, 5); rtReflD = mkRT(W/2, H/2, hdr, 1, true);
+  for (int i = 0, bw = W/2, bh = H/2; i < 7; i++, bw /= 2, bh /= 2) bloom[i] = mkRT(std::max(bw, 2), std::max(bh, 2), DXGI_FORMAT_R11G11B10_FLOAT);
 }
 static ID3D11Buffer* mkCB(int sz) {
   D3D11_BUFFER_DESC b = {(UINT)sz, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE};
@@ -302,7 +311,7 @@ static GpuMesh* getMesh(MeshHdr* h) {
 // ---------------------------------------------------------------- recording
 void R_ClearZ() { zCleared = true; }
 static void noteView() {
-  View v = {}; memcpy(v.cam, GA(float, gm::CAMPOS), 12); memcpy(v.m, GA(float, gm::CAMMAT), 36); v.f = G(float, 0x534c70);
+  View v = {}; memcpy(v.cam, GA(float, gm::CAMPOS), 12); memcpy(v.m, GA(float, gm::CAMMAT), 36); v.f = G(float, 0x534c70); memcpy(v.cam0, v.cam, sizeof v.cam0); memcpy(v.m0, v.m, sizeof v.m0); v.f0 = v.f; G_Camera(v.cam, v.m, &v.f);
   for (int i = 0; i < 3; i++) v.sun[i] = -GA(float, gm::LDIR)[i]; v.amb = G(float, gm::LAMB);
   if (views.size() && !zCleared && !memcmp(&v, &views.back(), offsetof(View, sun))) return;   // a light change alone keeps the view
   zCleared = false; v.first = (int)cmds.size(); if (views.size()) views.back().last = v.first-1; views.push_back(v);
@@ -384,18 +393,42 @@ void R_DrawQuads(const OutVert* v, float x, float y, float z, int n) {
 void R_DrawSprites(const float* p, int n) {
   Cmd c = base(C_SPR); c.blend = 1; c.v0 = (UINT)dyn.size();      // sparks always add light
   float sz = G(float, 0x43c11c), u0 = G(float, 0x43c124), u1 = G(float, 0x43c128), v0 = G(float, 0x43c12c), v1 = G(float, 0x43c130);
-  uint32_t col = G(uint32_t, 0x43c13c); float* m = GA(float, gm::CAMMAT);
+  uint32_t col = G(uint32_t, 0x43c13c);
   for (int i = 0; i < n; i++, p += 6) {
     if (!(fabsf(p[0])+fabsf(p[1])+fabsf(p[2]) < 100)) { static int once = 0; if (!once++) logf("bad sprite %d of %d: %f %f %f", i, n, p[0], p[1], p[2]); continue; }
     static const float q[4][2] = {{0,0},{1,0},{1,1},{0,1}}; Vtx v[4];
     for (int k = 0; k < 4; k++) {
-      for (int a = 0; a < 3; a++) v[k].p[a] = p[a]+(m[a]*q[k][0]+m[3+a]*q[k][1])*sz;
-      v[k].n[0] = v[k].n[2] = 0; v[k].n[1] = 1; v[k].uv[0] = q[k][0] ? u1 : u0; v[k].uv[1] = q[k][1] ? v1 : v0;
+      for (int a = 0; a < 3; a++) v[k].p[a] = p[a];
+      v[k].n[0] = q[k][0]*sz; v[k].n[1] = q[k][1]*sz; v[k].n[2] = 0; v[k].uv[0] = q[k][0] ? u1 : u0; v[k].uv[1] = q[k][1] ? v1 : v0;
       v[k].c[0] = ((col >> 16) & 255)/255.f; v[k].c[1] = ((col >> 8) & 255)/255.f; v[k].c[2] = (col & 255)/255.f; v[k].c[3] = 1;
     }
     for (int k : {0,1,2,0,2,3}) dyn.push_back(v[k]);
   }
   c.col[0] = c.col[1] = c.col[2] = 1; c.mat[2] = 3; c.n = (UINT)dyn.size()-c.v0; if (c.n) cmds.push_back(c);
+}
+void R_Walls(const unsigned char* mp) {
+  Cmd c = base(C_VTX); c.atlas = 2; c.z = 1; c.blend = 0; c.lit = 1; c.cast = true; c.col[0] = c.col[1] = c.col[2] = 1; c.v0 = (UINT)dyn.size(); const float S = .003125f, H = .008f, E = .00002f;
+  auto face = [&](float x0, float z0, float x1, float z1, float nx, float nz, float yb, float out) {     // along x0,z0 - x1,z1, bottom edge pushed outwards
+    Vtx v[4]; for (int k = 0; k < 4; k++) { bool b = k == 1 || k == 2, t = k > 1; v[k].p[0] = (b ? x1 : x0)+(t ? 0 : nx*out); v[k].p[1] = t ? H : yb; v[k].p[2] = (b ? z1 : z0)+(t ? 0 : nz*out); v[k].n[0] = nx; v[k].n[1] = out > 0 ? .3f : 0; v[k].n[2] = nz; v[k].uv[0] = ((nx != 0 ? v[k].p[2] : v[k].p[0])-.4f)*20; v[k].uv[1] = v[k].p[1]*31.25f; for (float& q : v[k].c) q = 1; }
+    for (int k : {0,1,2,0,2,3}) dyn.push_back(v[k]);
+  };
+  auto land = [&](int x, int z) { return x < 0 || z < 0 || x > 63 || z > 63 || (mp[z*64+x] & 0x3f); };
+  for (int d = 0; d < 4; d++) { int dx = d == 0 ? 1 : d == 1 ? -1 : 0, dz = d == 2 ? 1 : d == 3 ? -1 : 0;
+    for (int a = 0; a < 64; a++) for (int b = 0; b < 64;) {
+      auto edge = [&](int i) { int x = dx ? a : i, z = dx ? i : a; return land(x, z) && !land(x+dx, z+dz); }; if (!edge(b)) { b++; continue; } int e = b; while (e < 64 && edge(e)) e++;
+      float w = .4f+(a+((dx+dz) > 0 ? 1 : 0))*S-(dx+dz)*E, p = .4f+b*S, q = .4f+e*S; if (dx) face(w, p, w, q, (float)dx, 0, 0, 0); else face(p, w, q, w, 0, (float)dz, 0, 0); b = e;
+    } }
+  face(.3875f, .3875f, .3875f, .6125f, -1, 0, -.004f, .0035f); face(.6125f, .3875f, .6125f, .6125f, 1, 0, -.004f, .0035f); face(.3875f, .6125f, .6125f, .6125f, 0, 1, -.004f, .0035f);
+  c.n = (UINT)dyn.size()-c.v0; if (c.n) cmds.push_back(c);
+}
+void R_Sparks(const Spark* s, int n) {
+  if (n <= 0) return; Cmd c = base(C_SPR); c.blend = 1; c.z = 2; c.v0 = (UINT)dyn.size();
+  for (int i = 0; i < n; i++) {
+    static const float q[4][2] = {{0,0},{1,0},{1,1},{0,1}}; Vtx v[4];
+    for (int k = 0; k < 4; k++) { for (int a = 0; a < 3; a++) { v[k].p[a] = s[i].p[a]; v[k].c[a] = s[i].c[a]; } v[k].n[0] = (q[k][0]-.5f)*s[i].size; v[k].n[1] = (q[k][1]-.5f)*s[i].size; v[k].n[2] = 0; v[k].uv[0] = q[k][0]; v[k].uv[1] = q[k][1]; v[k].c[3] = 1; }
+    for (int k : {0,1,2,0,2,3}) dyn.push_back(v[k]);
+  }
+  c.col[0] = c.col[1] = c.col[2] = 1; c.mat[2] = 1; c.mat[3] = 2; c.n = (UINT)dyn.size()-c.v0; cmds.push_back(c);
 }
 // xy and uv are x0,y0,x1,y1; xy in real pixels
 static void quad2D(Cmd& c, const float* xy, const float* uv, uint32_t col, float alpha = 1) {
@@ -462,6 +495,10 @@ void R_Icon(const wchar_t* name, float x, float y, float s, float alpha) {     /
   }
   image(it->second, x, y, s, s, 0xffffff, alpha);
 }
+void R_Map(const uint32_t* px, int n, float x, float y, float size, float alpha) {
+  static Tex t; if (!t.s) { Img i; i.w = i.h = n; i.p.assign(n*n, 0); t = mkTex(i, 1); if (!t.s) return; }
+  ID3D11Resource* q = 0; t.s->GetResource(&q); C->UpdateSubresource(q, 0, 0, px, n*4, 0); q->Release(); image(t, x, y, size, size, 0xffffff, alpha);
+}
 void R_Panel(float x, float y, float w, float h, float rad, uint32_t col, float alpha) {
   int W = std::max(2, (int)(w+.5f)), H = std::max(2, (int)(h+.5f)); wchar_t k[64]; swprintf(k, 64, L"#%d,%d,%d", W, H, (int)rad); auto it = images.find(k);
   if (it == images.end()) {
@@ -505,8 +542,8 @@ void R_Text(const uint32_t* g, const uint32_t* tb) {
 }
 
 // ---------------------------------------------------------------- init
-static ID3D11DepthStencilState* mkDS(bool en, D3D11_COMPARISON_FUNC f) {
-  D3D11_DEPTH_STENCIL_DESC d = {}; d.DepthEnable = en; d.DepthWriteMask = en ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO; d.DepthFunc = f;
+static ID3D11DepthStencilState* mkDS(bool en, D3D11_COMPARISON_FUNC f, bool wr = true) {
+  D3D11_DEPTH_STENCIL_DESC d = {}; d.DepthEnable = en; d.DepthWriteMask = en && wr ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO; d.DepthFunc = f;
   ID3D11DepthStencilState* s = 0; D->CreateDepthStencilState(&d, &s); return s;
 }
 static ID3D11BlendState* mkBS(int k) {
@@ -523,12 +560,26 @@ static void fs(const char* ps, ID3D11RenderTargetView* r, int w, int h, std::ini
   C->VSSetShader(VS["vsFS"], 0, 0); C->PSSetShader(PS[ps], 0, 0); C->IASetInputLayout(0); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   C->Draw(3, 0); C->PSSetShaderResources(0, 8, nul);
 }
-struct FrameCB { float VP[16], SVP[16], IVP[16], Cam[4], Sun[4], Screen[4], Opt[4], Fx[4]; };
+struct FrameCB { float VP[16], SVP[16], IVP[16], Cam[4], Sun[4], Screen[4], Opt[4], Fx[4], Mood[4], CamR[4], CamD[4], LPos[8], LCol[8]; };
 static FrameCB F;
+float R_focus[3] = {.5f, 0, .5f};
+void R_Lamp(int i, const float* p, float rad, float r, float g, float b) { float* q = F.LPos+i*4; q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; q[3] = rad; q = F.LCol+i*4; q[0] = r; q[1] = g; q[2] = b; }
+static int moodNow = 0, moodNew = 0;
+void R_Mood(int m) { moodNew = m; }
 static void setSamplers() { ID3D11SamplerState* ss[4] = {sAniso, sLin, sCmp, sWrap}; C->PSSetSamplers(0, 4, ss); ID3D11Buffer* cb[3] = {cbF, cbO, cbC}; C->VSSetConstantBuffers(0, 3, cb); C->PSSetConstantBuffers(0, 3, cb); }
 
+static void drawCube() {
+    const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT; F.Mood[0] = (float)moodNow; F.Sun[0] = -.5f; F.Sun[1] = .707f; F.Sun[2] = -.5f; F.Sun[3] = .2f; upCB(cbF, &F, sizeof F); setSamplers();
+    C->RSSetState(rsNo); C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u);
+    for (int i = 0; i < 6; i++) {
+      D3D11_RENDER_TARGET_VIEW_DESC rv = {}; rv.Format = hdr; rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY; rv.Texture2DArray.FirstArraySlice = i; rv.Texture2DArray.ArraySize = 1;
+      ID3D11RenderTargetView* v = 0; D->CreateRenderTargetView(cubeT, &rv, &v); float f4[4] = {(float)i}; upCB(cbC, f4, 16); fs("psCube", v, 512, 512, {}); REL(v);
+    }
+    C->OMSetRenderTargets(0, 0, 0); C->GenerateMips(cubeS);
+}
+
 bool R_Init(HWND w, int W, int H) {
-  QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); RW = W; RH = H; D3D_FEATURE_LEVEL fl;
+  QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); RW = W; RH = H; wnd1 = w; D3D_FEATURE_LEVEL fl;
   HRESULT h = D3D11CreateDevice(0, D3D_DRIVER_TYPE_HARDWARE, 0, 0, 0, 0, D3D11_SDK_VERSION, &D, &fl, &C);
   if (FAILED(h) || fl < D3D_FEATURE_LEVEL_11_0) { logf("no Direct3D 11 device %08x", (unsigned)h); return false; }
   IDXGIDevice1* dd = 0; IDXGIAdapter* ad = 0; IDXGIFactory2* f2 = 0; DXGI_ADAPTER_DESC de;
@@ -543,13 +594,10 @@ bool R_Init(HWND w, int W, int H) {
   int ms = std::max(1, g_set.msaa); UINT ql = 0;
   while (ms > 1) { D->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, ms, &ql); if (ql) break; ms /= 2; }
   g_set.msaa = ms; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
-  rtMS = mkRT(W, H, hdr, ms); rtHDR = ms > 1 ? mkRT(W, H, hdr) : rtMS; rtDepthMS = mkRT(W, H, hdr, ms, true);
-  rtDepth = mkRT(W/2, H/2, DXGI_FORMAT_R32_FLOAT); rtAO = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM); rtAO2 = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM);
   int sm = g_set.quality >= 2 ? 4096 : 2048; rtShadow = mkRT(sm, sm, hdr, 1, true);
-  rtRefl = mkRT(W/2, H/2, hdr, 1, false, 5); rtReflD = mkRT(W/2, H/2, hdr, 1, true);
-  for (int i = 0, bw = W/2, bh = H/2; i < 7; i++, bw /= 2, bh /= 2) bloom[i] = mkRT(std::max(bw, 2), std::max(bh, 2), DXGI_FORMAT_R11G11B10_FLOAT);
-  for (const char* s : {"vsMesh", "vsShadow", "vs2D", "vsFS"}) mkVS(s);
-  for (const char* s : {"psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky"}) mkPS(s);
+  mkTargets(W, H); fullH = H;
+  for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS"}) mkVS(s);
+  for (const char* s : {"psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo"}) mkPS(s);
   cbF = mkCB(sizeof F); cbO = mkCB(112); cbC = mkCB(16);
   D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_ANISOTROPIC; s.MaxAnisotropy = 16; s.MaxLOD = 99;
   s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; D->CreateSamplerState(&s, &sAniso);
@@ -558,20 +606,14 @@ bool R_Init(HWND w, int W, int H) {
   s.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; s.ComparisonFunc = D3D11_COMPARISON_GREATER_EQUAL; D->CreateSamplerState(&s, &sCmp);
   D3D11_RASTERIZER_DESC r = {}; r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.DepthClipEnable = 1; r.MultisampleEnable = 1;
   D->CreateRasterizerState(&r, &rsNo); r.DepthClipEnable = 0; D->CreateRasterizerState(&r, &rsShadow);
-  dsZ = mkDS(1, D3D11_COMPARISON_GREATER_EQUAL); dsAlways = mkDS(1, D3D11_COMPARISON_ALWAYS); dsOff = mkDS(0, D3D11_COMPARISON_ALWAYS);
+  dsZ = mkDS(1, D3D11_COMPARISON_GREATER_EQUAL); dsTest = mkDS(1, D3D11_COMPARISON_GREATER_EQUAL, false); dsAlways = mkDS(1, D3D11_COMPARISON_ALWAYS); dsOff = mkDS(0, D3D11_COMPARISON_ALWAYS);
   bsOff = mkBS(0); bsAdd = mkBS(1); bsAlpha = mkBS(2);
   Img wi; wi.w = wi.h = 4; wi.p.assign(16, 0xffffffff); texWhite = mkTex(wi, 1); wi.p.assign(16, rgba(128, 128, 255)); texFlat = mkTex(wi, 1); atlNrm[3] = texFlat;
   { // procedural sky cube used for reflections and ambient light
     D3D11_TEXTURE2D_DESC d = {}; d.Width = d.Height = 512; d.MipLevels = 9; d.ArraySize = 6; d.Format = hdr; d.SampleDesc.Count = 1;
     d.BindFlags = D3D11_BIND_RENDER_TARGET|D3D11_BIND_SHADER_RESOURCE; d.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE|D3D11_RESOURCE_MISC_GENERATE_MIPS;
     HR(D->CreateTexture2D(&d, 0, &cubeT)); HR(D->CreateShaderResourceView(cubeT, 0, &cubeS));
-    F.Sun[0] = -.5f; F.Sun[1] = .707f; F.Sun[2] = -.5f; F.Sun[3] = .2f; upCB(cbF, &F, sizeof F); setSamplers();
-    C->RSSetState(rsNo); C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u);
-    for (int i = 0; i < 6; i++) {
-      D3D11_RENDER_TARGET_VIEW_DESC rv = {}; rv.Format = hdr; rv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DARRAY; rv.Texture2DArray.FirstArraySlice = i; rv.Texture2DArray.ArraySize = 1;
-      ID3D11RenderTargetView* v = 0; D->CreateRenderTargetView(cubeT, &rv, &v); float f4[4] = {(float)i}; upCB(cbC, f4, 16); fs("psCube", v, 512, 512, {}); REL(v);
-    }
-    C->OMSetRenderTargets(0, 0, 0); C->GenerateMips(cubeS);
+    drawCube();
   }
   logf("renderer ready, msaa %d", ms); return true;
 }
@@ -601,27 +643,27 @@ static void scene3D(int first, int last, bool refl) {
     const Cmd& c = cmds[i]; if (c.type == C_TEXT) continue; if (refl && ((c.type != C_MESH && c.type != C_SPR) || !c.z)) continue;
     texFor(c); setObj(c); C->OMSetBlendState(c.blend ? bsAdd : bsOff, 0, ~0u);
     if (c.type == C_2D) { C->VSSetShader(VS["vs2D"], 0, 0); C->PSSetShader(PS["ps2DWrap"], 0, 0); C->OMSetDepthStencilState(dsOff, 0); }
-    else { C->VSSetShader(VS["vsMesh"], 0, 0); C->PSSetShader(PS[c.type == C_SPR ? "psGlow" : "psMesh"], 0, 0); C->OMSetDepthStencilState(c.z ? dsZ : dsAlways, 0); }
+    else { C->VSSetShader(VS[c.type == C_SPR ? "vsSpr" : "vsMesh"], 0, 0); C->PSSetShader(PS[c.type == C_SPR ? "psGlow" : "psMesh"], 0, 0); C->OMSetDepthStencilState(c.z == 2 ? dsTest : c.z ? dsZ : dsAlways, 0); }
     drawCmd(c);
   }
 }
 static std::wstring shotPath;
 void R_Screenshot(const wchar_t* p) { shotPath = p; }
-static void saveShot() {
-  D3D11_TEXTURE2D_DESC d; rtBack.t->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
-  ID3D11Texture2D* s = 0; if (FAILED(D->CreateTexture2D(&d, 0, &s)) || !wicInit()) return; C->CopyResource(s, rtBack.t);
+static void saveShot(ID3D11Texture2D* from, const std::wstring& path) {
+  D3D11_TEXTURE2D_DESC d; from->GetDesc(&d); d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ; d.MiscFlags = 0;
+  ID3D11Texture2D* s = 0; if (FAILED(D->CreateTexture2D(&d, 0, &s)) || !wicInit()) return; C->CopyResource(s, from);
   D3D11_MAPPED_SUBRESOURCE m;
   if (SUCCEEDED(C->Map(s, 0, D3D11_MAP_READ, 0, &m))) {
     std::vector<u8> b(d.Width*d.Height*3);
     for (UINT y = 0; y < d.Height; y++) for (UINT x = 0; x < d.Width; x++) { u8 *p = (u8*)m.pData+y*m.RowPitch+x*4, *q = &b[(y*d.Width+x)*3]; q[0] = p[2]; q[1] = p[1]; q[2] = p[0]; }
     IWICStream* st = 0; IWICBitmapEncoder* e = 0; IWICBitmapFrameEncode* f = 0; wic->CreateStream(&st);
-    if (SUCCEEDED(st->InitializeFromFilename(shotPath.c_str(), GENERIC_WRITE))) {
+    if (SUCCEEDED(st->InitializeFromFilename(path.c_str(), GENERIC_WRITE))) {
       wic->CreateEncoder(GUID_ContainerFormatPng, 0, &e); e->Initialize(st, WICBitmapEncoderNoCache); e->CreateNewFrame(&f, 0); f->Initialize(0); f->SetSize(d.Width, d.Height);
       WICPixelFormatGUID g = GUID_WICPixelFormat24bppBGR; f->SetPixelFormat(&g); f->WritePixels(d.Height, d.Width*3, (UINT)b.size(), b.data()); f->Commit(); e->Commit();
     }
     REL(f); REL(e); REL(st); C->Unmap(s, 0);
   }
-  s->Release(); logf("screenshot %ls", shotPath.c_str());
+  s->Release(); logf("screenshot %ls", path.c_str());
 }
 void R_DumpFrame() { dumpN = 1; }
 
@@ -636,38 +678,65 @@ static void shadowMatrix(const float* sd, int first, int last) {
   float S[16] = {r[0]*s,u[0]*s,-f[0]*tz,0, r[1]*s,u[1]*s,-f[1]*tz,0, r[2]*s,u[2]*s,-f[2]*tz,0, -dot3(ctr,r)*s,-dot3(ctr,u)*s,dot3(ctr,f)*tz+.5f,1};
   memcpy(F.SVP, S, 64); F.Fx[3] = 1/(tz*rad*4);
 }
+static bool pass2 = false; static float aspect2 = 16/9.f, side2 = 1, slide = 0; static bool twoNow = false;      // the second screen
+static float eyeSide = 0;      // -1 left, 1 right, 0 one picture
 static void setView(const View& v) {
-  const float *m = v.m, *cp = v.cam; float fy = v.f/(RH*.5f), fx = fy*RH/RW, zn = .0008f;   // same vertical view as the 4:3 original, wider horizontally
+  const float* m = v.m; float cv[3] = {v.cam[0], v.cam[1], v.cam[2]}, shear = 0; const float* cp = cv;
+  if (eyeSide != 0) {      // off-axis pair of cameras, converging on the player (in menus: on the things shown)
+    float z = 0; int n = 0; auto add = [&](const float* p) { float d[3]; v3sub(d, p, v.cam); float q = dot3(d, m+6); if (q > .004f && q < 4) { z += q; n++; } };
+    if (R_inLevel && (v.cam[0] || v.cam[1] || v.cam[2])) add(R_focus);
+    if (!n) for (int i = v.first; i <= v.last && i < (int)cmds.size(); i++) { if (cmds[i].type == C_MESH) add(cmds[i].w.m+9); else if (cmds[i].type == C_VTX && cmds[i].n < 200) add(dyn[cmds[i].v0].p); }
+    if (n) { z /= n; float e = z*.017f*g_set.depth/100*eyeSide; for (int k = 0; k < 3; k++) cv[k] += m[k]*e; shear = e/z; }
+  } float fy = v.f/(fullH*.5f), fx = fy/(pass2 ? aspect2 : RW/(float)RH), zn = .0008f;   // same vertical view as the 4:3 original, wider horizontally
+  memcpy(F.CamR, m, 12); memcpy(F.CamD, m+3, 12);
   float V[16] = {m[0],m[3],m[6],0, m[1],m[4],m[7],0, m[2],m[5],m[8],0, 0,0,0,1}; for (int k = 0; k < 3; k++) V[12+k] = -dot3(cp, m+3*k);
-  float P[16] = {fx,0,0,0, 0,-fy,0,0, 0,0,0,1, 0,0,zn,0}; mul4(V, P, F.VP); inv4(F.VP, F.IVP); memcpy(F.Cam, cp, 12); F.Cam[3] = R_Time();
+  float P[16] = {fx,0,0,0, 0,-fy,0,0, fx*shear+slide,0,0,1, 0,0,zn,0}; mul4(V, P, F.VP); inv4(F.VP, F.IVP); memcpy(F.Cam, cp, 12); F.Cam[3] = R_Time();
   float sd[3] = {v.sun[0], v.sun[1], v.sun[2]}; if (dot3(sd, sd) < 1e-6f) { sd[0] = -.5f; sd[1] = .7f; sd[2] = -.5f; } norm3(sd); memcpy(F.Sun, sd, 12); F.Sun[3] = v.amb;
   float scr[4] = {(float)RW, (float)RH, 1.f/RW, 1.f/RH}; memcpy(F.Screen, scr, 16); F.Opt[0] = 1; F.Opt[1] = 1; F.Opt[2] = R_PlaneY; F.Opt[3] = 1; F.Fx[0] = 1.f/rtShadow.w; F.Fx[1] = 0; F.Fx[2] = 1;
   shadowMatrix(sd, v.first, v.last); upCB(cbF, &F, sizeof F);
 }
-void R_End() {
-  int last = -1; bool has3 = false;
-  for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type <= C_SPR) { last = i; has3 = true; }
-  if (last < 0) for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type == C_2D && cmds[i].lit) last = i;
-  if (dumpN) {
-    dumpN = 0; for (auto& v : views) logf("view first %d cam %.4f %.4f %.4f fwd %.2f %.2f %.2f f %.0f sun %.2f %.2f %.2f amb %.2f", v.first, v.cam[0], v.cam[1], v.cam[2], v.m[6], v.m[7], v.m[8], v.f, v.sun[0], v.sun[1], v.sun[2], v.amb); logf("frame: %d cmds, last3d %d, cam %.4f %.4f %.4f fade %.2f", (int)cmds.size(), last, G(float, gm::CAMPOS), G(float, gm::CAMPOS+4), G(float, gm::CAMPOS+8), G(float, gm::FADE));
-    for (auto& c : cmds) { const float* p = c.type == C_MESH ? c.w.m+9 : dyn[c.v0].p; logf(" t%d z%d b%d a%d lit%d n%u col %.2f %.2f %.2f pos %.4f %.4f %.4f l %.2f", c.type, c.z, c.blend, c.atlas, c.lit, c.type == C_MESH ? c.m->n : c.n, c.col[0], c.col[1], c.col[2], p[0], p[1], p[2], c.type == C_MESH ? 0 : dyn[c.v0].c[0]); if (c.type != C_MESH) logf("    uv %.3f %.3f", dyn[c.v0].uv[0], dyn[c.v0].uv[1]); if (c.type == C_MESH) logf("    m %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f", c.w.m[0], c.w.m[1], c.w.m[2], c.w.m[3], c.w.m[4], c.w.m[5], c.w.m[6], c.w.m[7], c.w.m[8]); }
-    float* q = GA(float, gm::CAMMAT); logf("cam p %.4f %.4f %.4f m %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f f %.1f hero %.4f %.4f %.4f kill %d", GA(float, gm::CAMPOS)[0], GA(float, gm::CAMPOS)[1], GA(float, gm::CAMPOS)[2], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], G(float, 0x534c70), GA(float, 0x576e98)[0], GA(float, 0x576e98)[1], GA(float, 0x576e98)[2], G(int, 0x576f10));
-  }
-  if (dyn.size()) {
-    if (vbCap < dyn.size()) { REL(vbDyn); vbCap = (UINT)dyn.size()*3/2+6000; D3D11_BUFFER_DESC b = {vbCap*(UINT)sizeof(Vtx), D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE}; HR(D->CreateBuffer(&b, 0, &vbDyn)); }
-    D3D11_MAPPED_SUBRESOURCE mm; if (SUCCEEDED(C->Map(vbDyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &mm))) { memcpy(mm.pData, dyn.data(), dyn.size()*sizeof(Vtx)); C->Unmap(vbDyn, 0); }
-  }
-  setSamplers(); C->PSSetShaderResources(0, 8, nul); C->RSSetState(rsNo); const float zero[4] = {};
+// ---------------------------------------------------------------- second screen
+static HWND wnd2; static IDXGISwapChain1* SC2; static RT rtBack2;
+static LRESULT CALLBACK proc2(HWND w, UINT m, WPARAM a, LPARAM b) { if (m == WM_MOUSEACTIVATE) return MA_NOACTIVATE; if (m == WM_SETCURSOR) { SetCursor(0); return 1; } if (m == WM_CLOSE) return 0; return DefWindowProcW(w, m, a, b); }
+bool R_SecondMonitor(RECT* out) {
+  struct Q { HMONITOR own; RECT me, r; int best; } q = {MonitorFromWindow(wnd1, MONITOR_DEFAULTTOPRIMARY), {}, {}, 1 << 30}; MONITORINFO mi = {sizeof mi}; GetMonitorInfoW(q.own, &mi); q.me = mi.rcMonitor;
+  EnumDisplayMonitors(0, 0, [](HMONITOR h, HDC, LPRECT r, LPARAM p) -> BOOL { Q& q = *(Q*)p; if (h != q.own) { int d = abs((r->left+r->right)-(q.me.left+q.me.right))+abs((r->top+r->bottom)-(q.me.top+q.me.bottom)); if (d < q.best) { q.best = d; q.r = *r; } } return TRUE; }, (LPARAM)&q);
+  if (q.best == 1 << 30) return false; side2 = q.r.left+q.r.right < q.me.left+q.me.right ? -1.f : 1.f; if (out) *out = q.r; return true;
+}
+static bool openSecond() {      // false: there is no second screen, or it cannot be used
+  static bool bad = false; RECT r; if (bad) return false;
+  if (wnd2) { if (!IsWindowVisible(wnd2)) ShowWindow(wnd2, SW_SHOWNOACTIVATE); return true; }
+  if (!R_SecondMonitor(&r)) { if (!g_test) { logf("no second screen"); bad = true; return false; } r = {0, 0, RW, RH}; side2 = -1; }
+  if (g_test) OffsetRect(&r, -20000-r.left, -20000-r.top); int w = r.right-r.left, h = r.bottom-r.top; aspect2 = w/(float)h;
+  WNDCLASSW wc = {}; wc.lpfnWndProc = proc2; wc.hInstance = GetModuleHandleW(0); wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH); wc.lpszClassName = L"AirXonixHDSecond"; RegisterClassW(&wc);
+  wnd2 = CreateWindowExW(WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW, wc.lpszClassName, L"AirXonix HD", WS_POPUP, r.left, r.top, w, h, 0, 0, wc.hInstance, 0);
+  IDXGIDevice* dd = 0; IDXGIAdapter* ad = 0; IDXGIFactory2* f2 = 0; D->QueryInterface(IID_PPV_ARGS(&dd)); dd->GetAdapter(&ad); ad->GetParent(IID_PPV_ARGS(&f2));
+  DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Width = RW; sd.Height = RH; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
+  HRESULT e = wnd2 ? f2->CreateSwapChainForHwnd(D, wnd2, &sd, 0, 0, &SC2) : E_FAIL; if (SUCCEEDED(e)) f2->MakeWindowAssociation(wnd2, DXGI_MWA_NO_ALT_ENTER|DXGI_MWA_NO_WINDOW_CHANGES); REL(f2); REL(ad); REL(dd);
+  if (FAILED(e)) { logf("second screen %08x", (unsigned)e); bad = true; if (wnd2) DestroyWindow(wnd2); wnd2 = 0; return false; }
+  SC2->GetBuffer(0, IID_PPV_ARGS(&rtBack2.t)); D->CreateRenderTargetView(rtBack2.t, 0, &rtBack2.r); ShowWindow(wnd2, SW_SHOWNOACTIVATE); logf("second screen %dx%d at %ld,%ld", w, h, r.left, r.top); return true;
+}
+void R_Pump() { MSG m; if (wnd2) while (PeekMessageW(&m, wnd2, 0, 0, PM_REMOVE)) DispatchMessageW(&m); }
+static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
+  const float zero[4] = {};
   C->ClearRenderTargetView(rtMS.r, zero); C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
   auto toMain = [&] { C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); C->OMSetRenderTargets(1, &rtMS.r, rtDepthMS.d); vp(RW, RH); };
   if (views.size()) views.back().last = last;
   if (views.empty()) { View v = {}; v.m[0] = v.m[4] = v.m[8] = 1; v.f = RH*2/3.f; v.sun[1] = 1; setView(v); toMain(); scene3D(0, last, false); }
+  const bool alone = pass2 && R_inLevel;      // the second screen shows the field only, without read-outs and menus
   // in a level the pause menu (a view at the origin) goes last, so that nothing of the field covers it
   std::vector<size_t> order; bool moved = false; auto overlay = [&](const View& v) { return R_inLevel && v.cam[0] == 0 && v.cam[1] == 0 && v.cam[2] == 0; };
   for (size_t i = 0; i < views.size(); i++) if (!overlay(views[i])) order.push_back(i);
-  for (size_t i = 0; i < views.size(); i++) if (overlay(views[i])) { moved = true; order.push_back(i); }
+  for (size_t i = 0; i < views.size(); i++) if (overlay(views[i])) { moved = true; if (!alone) order.push_back(i); }
   for (size_t k = 0; k < order.size(); k++) {
-    View& v = views[order[k]]; setView(v); bool cast = false; v.floor = false;
+    View v = views[order[k]];
+    if (alone && (g_set.dual == 1 || G_CamWeight() >= .5f)) {      // next to a 3D view: the whole field from above
+      memcpy(v.cam, v.cam0, sizeof v.cam); memcpy(v.m, v.m0, sizeof v.m); v.f = v.f0; G_Camera(v.cam, v.m, &v.f, true);
+    }
+    const bool field = twoNow && R_inLevel && g_set.dual == 2 && !overlay(views[order[k]]); slide = 0;
+    if (field && !pass2) slide = side2*(1-G_CamWeight());      // one picture over both screens: its middle is where they meet
+    if (field && pass2 && G_CamWeight() < .5f) slide = -side2;
+    setView(v); bool cast = false; v.floor = false;
     for (int i = v.first; i <= v.last; i++) { cast |= cmds[i].cast; v.floor |= cmds[i].type == C_VTX && cmds[i].lit; }
     if (k == 0) { toMain(); if (v.first > 0) scene3D(0, v.first-1, false); if (v.floor) { C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); C->VSSetShader(VS["vsFS"], 0, 0); C->PSSetShader(PS["psSky"], 0, 0); C->IASetInputLayout(0); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); C->Draw(3, 0); } }
     C->PSSetShaderResources(0, 8, nul); C->OMSetRenderTargets(0, 0, rtShadow.d); C->ClearDepthStencilView(rtShadow.d, D3D11_CLEAR_DEPTH, 0, 0);
@@ -682,7 +751,7 @@ void R_End() {
       C->OMSetRenderTargets(1, &rtRefl.r, rtReflD.d); C->ClearRenderTargetView(rtRefl.r, zero); C->ClearDepthStencilView(rtReflD.d, D3D11_CLEAR_DEPTH, 0, 0); vp(rtRefl.w, rtRefl.h); scene3D(v.first, v.last, true);
       C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); C->GenerateMips(rtRefl.s); F = K; F.Fx[1] = 1; upCB(cbF, &F, sizeof F);
     }
-    toMain(); if (k && !(moved && !memcmp(v.cam, views[order[k-1]].cam, 12))) C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
+    toMain(); if (k && !(moved && !memcmp(views[order[k]].cam, views[order[k-1]].cam, 12))) C->ClearDepthStencilView(rtDepthMS.d, D3D11_CLEAR_DEPTH, 0, 0);
     scene3D(v.first, v.last, false);
   }
   C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); if (g_set.msaa > 1) C->ResolveSubresource(rtHDR.t, 0, rtMS.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
@@ -694,15 +763,48 @@ void R_End() {
   }
   for (int i = 0; i < 7; i++) { f4[0] = i == 0 ? 1.f : 0.f; upCB(cbC, f4, 16); fs("psDown", bloom[i].r, bloom[i].w, bloom[i].h, {i ? bloom[i-1].s : rtHDR.s}); }
   f4[1] = 1; upCB(cbC, f4, 16); C->OMSetBlendState(bsAdd, 0, ~0u); for (int i = 5; i >= 0; i--) fs("psUp", bloom[i].r, bloom[i].w, bloom[i].h, {bloom[i+1].s}); C->OMSetBlendState(bsOff, 0, ~0u);
-  fs("psFinal", rtBack.r, RW, RH, {rtHDR.s, bloom[0].s, rtAO.s});
+  fs("psFinal", target, RW*fullH/RH, fullH, {rtHDR.s, bloom[0].s, rtAO.s});
   C->IASetInputLayout(IL); C->VSSetShader(VS["vs2D"], 0, 0);
-  for (int i = 0; i < (int)cmds.size(); i++) {
+  for (int i = 0; i < (int)cmds.size() && !alone; i++) {
     const Cmd& c = cmds[i];
     if (c.type == C_TEXT) { C->PSSetShaderResources(0, 1, &c.tex); C->PSSetShader(PS[c.lit ? "psImg" : "psText"], 0, 0); C->OMSetBlendState(bsAlpha, 0, ~0u); }
     else if (c.type == C_2D && i > last) { texFor(c); C->PSSetShader(PS["ps2D"], 0, 0); C->OMSetBlendState(c.blend ? bsAdd : bsOff, 0, ~0u); }
     else continue;
     drawCmd(c);
   }
-  if (shotPath.size()) { saveShot(); shotPath.clear(); }
+}
+static void renderSecond(int last, bool has3) {
+  // an extra view costs as much as the main one: above 1200 lines it is drawn at two thirds of the size. One board over both screens stays sharp.
+  if (!R_inLevel || RH <= 1200 || (g_set.dual == 2 && G_CamWeight() < .5f)) { renderEye(rtBack2.r, last, has3); return; }
+  static RT low[16]; static int LW, LH; RT* all[16] = {&rtMS, &rtHDR, &rtDepthMS, &rtDepth, &rtAO, &rtAO2, &rtRefl, &rtReflD}, keep[16]; for (int i = 0; i < 7; i++) all[8+i] = &bloom[i]; all[15] = 0;
+  int w = RW, h = RH; for (int i = 0; i < 15; i++) keep[i] = *all[i];
+  if (!low[0].r) { LW = RW*2/3 & ~1; LH = RH*2/3 & ~1; mkTargets(LW, LH); for (int i = 0; i < 15; i++) low[i] = *all[i]; }
+  for (int i = 0; i < 15; i++) *all[i] = low[i]; RW = LW; RH = LH; renderEye(rtBack2.r, last, has3); RW = w; RH = h; for (int i = 0; i < 15; i++) *all[i] = keep[i];
+}
+void R_End() {
+  int last = -1; bool has3 = false;
+  for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type <= C_SPR) { last = i; has3 = true; }
+  if (last < 0) for (int i = 0; i < (int)cmds.size(); i++) if (cmds[i].type == C_2D && cmds[i].lit) last = i;
+  if (dumpN) {
+    dumpN = 0; for (auto& v : views) logf("view first %d cam %.4f %.4f %.4f fwd %.2f %.2f %.2f f %.0f sun %.2f %.2f %.2f amb %.2f", v.first, v.cam[0], v.cam[1], v.cam[2], v.m[6], v.m[7], v.m[8], v.f, v.sun[0], v.sun[1], v.sun[2], v.amb); logf("frame: %d cmds, last3d %d, cam %.4f %.4f %.4f fade %.2f", (int)cmds.size(), last, G(float, gm::CAMPOS), G(float, gm::CAMPOS+4), G(float, gm::CAMPOS+8), G(float, gm::FADE));
+    for (auto& c : cmds) { const float* p = c.type == C_MESH ? c.w.m+9 : dyn[c.v0].p; logf(" t%d z%d b%d a%d lit%d n%u col %.2f %.2f %.2f pos %.4f %.4f %.4f l %.2f", c.type, c.z, c.blend, c.atlas, c.lit, c.type == C_MESH ? c.m->n : c.n, c.col[0], c.col[1], c.col[2], p[0], p[1], p[2], c.type == C_MESH ? 0 : dyn[c.v0].c[0]); if (c.type != C_MESH) logf("    uv %.3f %.3f", dyn[c.v0].uv[0], dyn[c.v0].uv[1]); if (c.type == C_MESH) logf("    m %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f", c.w.m[0], c.w.m[1], c.w.m[2], c.w.m[3], c.w.m[4], c.w.m[5], c.w.m[6], c.w.m[7], c.w.m[8]); }
+    float* q = GA(float, gm::CAMMAT); logf("cam p %.4f %.4f %.4f m %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f f %.1f hero %.4f %.4f %.4f kill %d", GA(float, gm::CAMPOS)[0], GA(float, gm::CAMPOS)[1], GA(float, gm::CAMPOS)[2], q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], G(float, 0x534c70), GA(float, 0x576e98)[0], GA(float, 0x576e98)[1], GA(float, 0x576e98)[2], G(int, 0x576f10));
+  }
+  if (dyn.size()) {
+    if (vbCap < dyn.size()) { REL(vbDyn); vbCap = (UINT)dyn.size()*3/2+6000; D3D11_BUFFER_DESC b = {vbCap*(UINT)sizeof(Vtx), D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE}; HR(D->CreateBuffer(&b, 0, &vbDyn)); }
+    D3D11_MAPPED_SUBRESOURCE mm; if (SUCCEEDED(C->Map(vbDyn, 0, D3D11_MAP_WRITE_DISCARD, 0, &mm))) { memcpy(mm.pData, dyn.data(), dyn.size()*sizeof(Vtx)); C->Unmap(vbDyn, 0); }
+  }
+  setSamplers(); C->PSSetShaderResources(0, 8, nul); C->RSSetState(rsNo);
+  if (moodNew != moodNow) { moodNow = moodNew; drawCube(); }
+  if (g_set.stereo && !rtEye[0].r) for (RT& e : rtEye) e = mkRT(RW, RH, DXGI_FORMAT_R8G8B8A8_UNORM);
+  twoNow = g_set.dual && openSecond();
+  if (g_set.stereo) {
+    for (int e = 0; e < 2; e++) { eyeSide = e ? 1.f : -1.f; renderEye(rtEye[e].r, last, has3); }
+    eyeSide = 0; C->OMSetRenderTargets(0, 0, 0); C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {(float)g_set.stereo}; upCB(cbC, f4, 16); fs("psStereo", rtBack.r, RW, RH, {rtEye[0].s, rtEye[1].s});
+  } else renderEye(rtBack.r, last, has3);
+  const bool two = twoNow; if (!two && wnd2 && IsWindowVisible(wnd2)) ShowWindow(wnd2, SW_HIDE);
+  if (two) { setSamplers(); C->RSSetState(rsNo); pass2 = true; renderSecond(last, has3); pass2 = false; }
+  if (shotPath.size()) { saveShot(rtBack.t, shotPath); if (two && g_test) saveShot(rtBack2.t, shotPath+L"_2.png"); shotPath.clear(); }
+  if (two) SC2->Present(0, 0);
   SC->Present(g_set.vsync && !g_test ? 1 : 0, 0);
 }

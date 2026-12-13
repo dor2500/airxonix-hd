@@ -5,6 +5,9 @@ cbuffer Frame : register(b0) {
   float4 Screen;   // w,h,1/w,1/h
   float4 Opt;      // exposure, fade, reflection plane y, quality
   float4 Fx;       // x: shadow texel, y: has reflection, z: ssao, w: field on
+  float4 Mood;     // x: 0 day, 1 sunset, 2 night, 3 northern lights
+  float4 CamR; float4 CamD;     // right and down of the camera, for sprites
+  float4 LPos[2]; float4 LCol[2];   // two small moving lights: xyz + radius, colour
 };
 cbuffer Obj : register(b1) {
   row_major float4x4 World;
@@ -24,6 +27,7 @@ VOut vsMesh(VIn i) {
   o.wp = w.xyz; o.pos = mul(w, VP); o.n = mul(float4(i.n,0), World).xyz; o.uv = i.uv; o.c = i.c;
   o.clip = Opt.w < 0 ? w.y - Opt.z : 1; return o;
 }
+VOut vsSpr(VIn i) { VOut o; float3 w=i.p+CamR.xyz*i.n.x+CamD.xyz*i.n.y; o.wp=w; o.pos=mul(float4(w,1),VP); o.n=float3(0,1,0); o.uv=i.uv; o.c=i.c; o.clip=Opt.w<0 ? w.y-Opt.z : 1; return o; }
 struct SOut { float4 pos:SV_Position; float2 uv:TEXCOORD0; };
 SOut vsShadow(VIn i) { SOut o; o.pos = mul(mul(float4(i.p,1), World), SVP); o.uv=i.uv; return o; }
 
@@ -63,6 +67,9 @@ float3 envBRDF(float3 f0,float rough,float nv){
   float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y; float2 ab=float2(-1.04,1.04)*a+r.zw; return f0*ab.x+ab.y; }
 
 float3 skyColor(float3 d, float t, bool sun);
+float3 moodSun(){ return Mood.x<.5 ? 1 : Mood.x<1.5 ? float3(1.2,.66,.36) : Mood.x<2.5 ? float3(.34,.46,.86)*.75 : float3(.42,.80,.82)*.7; }
+float3 moodAmb(){ return Mood.x<.5 ? 1 : Mood.x<1.5 ? float3(1.0,.74,.84) : Mood.x<2.5 ? float3(.42,.50,.86) : float3(.42,.74,.80); }
+float3 lamps(float3 wp, float3 N){ float3 r=0; [unroll] for(int k=0;k<2;k++){ float3 d=LPos[k].xyz-wp; float q=dot(d,d), f=saturate(1-q/max(LPos[k].w*LPos[k].w,1e-9)); r+=LCol[k].rgb*f*f*(saturate(dot(N,d)*rsqrt(q+1e-9))*.8+.2); } return r; }
 // sea, clouds or land around the field; Mat.z = -1 water, -2 clouds, -3 land
 float4 outside(VOut i) {
   float3 toC=Cam.xyz-i.wp; float dist=length(toC); float3 V=toC/dist; float t=Cam.w; float2 uv=i.uv; float far=1-exp(-dist*dist*.35); float3 c;
@@ -72,11 +79,11 @@ float4 outside(VOut i) {
     a*=.55*exp(-dist*1.2); float3 N=normalize(float3(a.x,1,a.y)); float3 base=lin(TAlb.Sample(SWrap,uv*.6+a*.10+float2(t*.006,0)).rgb);
     float sh=shadow(i.wp,float3(0,1,0),i.pos.xy), nv=saturate(dot(N,V)), fr=.03+.97*pow(1-nv,5); float3 H=normalize(V+Sun.xyz);
     float3 R=reflect(-V,N); R.y=abs(R.y); float3 env=TEnv.SampleLevel(SLin,R,1.5).rgb;
-    c=base*(.16+.62*saturate(dot(N,Sun.xyz))*sh); c=lerp(c,env,fr); c+=float3(1,.9,.72)*pow(saturate(dot(N,H)),420)*9*sh; c+=base*saturate(a.x+a.y)*.8;
+    c=base*(.16*moodAmb()+.62*moodSun()*saturate(dot(N,Sun.xyz))*sh); c=lerp(c,env,fr); c+=float3(1,.9,.72)*moodSun()*pow(saturate(dot(N,H)),420)*9*sh; c+=base*saturate(a.x+a.y)*.8;
   } else if (Mat.z > -2.5) {
-    c=lin(TAlb.Sample(SWrap,uv*.5+float2(t*.003,t*.002)).rgb); float3 c2=lin(TAlb.Sample(SWrap,uv*.9-float2(t*.004,0)).rgb); c=lerp(c,c2,.35)*1.15; c*=.72+.28*shadow(i.wp,float3(0,1,0),i.pos.xy);
+    c=lin(TAlb.Sample(SWrap,uv*.5+float2(t*.003,t*.002)).rgb); float3 c2=lin(TAlb.Sample(SWrap,uv*.9-float2(t*.004,0)).rgb); c=lerp(c,c2,.35)*1.15; c*=lerp(moodAmb(),moodSun(),.5)*(.72+.28*shadow(i.wp,float3(0,1,0),i.pos.xy));
   } else {
-    float3 n=TNrm.Sample(SWrap,uv).xyz*2-1; float3 N=normalize(float3(n.x,n.z,n.y)); c=lin(TAlb.Sample(SWrap,uv).rgb); c*=float3(.28,.31,.38)+float3(1,.93,.8)*1.5*saturate(dot(N,Sun.xyz))*shadow(i.wp,float3(0,1,0),i.pos.xy);
+    float3 n=TNrm.Sample(SWrap,uv).xyz*2-1; float3 N=normalize(float3(n.x,n.z,n.y)); c=lin(TAlb.Sample(SWrap,uv).rgb); c*=float3(.28,.31,.38)*moodAmb()+float3(1,.93,.8)*moodSun()*1.5*saturate(dot(N,Sun.xyz))*shadow(i.wp,float3(0,1,0),i.pos.xy);
   }
   return float4(lerp(c,hz,far*.85),1);
 }
@@ -85,8 +92,8 @@ float4 meshColor(VOut i) {
   if (P.y > 3.5) {          // the mod's own models: uv = metal, roughness; colour alpha-1 = glow
     float3 V=normalize(Cam.xyz-i.wp), N=normalize(i.n); if(dot(N,V)<0)N=-N; float3 alb=lin(i.c.rgb*Color.rgb); float metal=i.uv.x, rough=max(i.uv.y,.05), glow=max(i.c.a-1,0)+Mat.z;
     float nl=saturate(dot(N,Sun.xyz)), nv=saturate(dot(N,V))+1e-4, sh=nl>0?shadow(i.wp,N,i.pos.xy):0; float3 H=normalize(V+Sun.xyz); float nh=saturate(dot(N,H)), a2=pow(rough,4), d=nh*nh*(a2-1)+1;
-    float3 f0=lerp(.05,alb,metal), F=F_s(f0,saturate(dot(V,H))); float up=N.y*.5+.5; float3 dir=(alb*(1-metal)*(1-F)+min(a2/(3.14159*d*d)*.25,30)*F)*nl*sh*float3(2.5,2.3,2.0);
-    float3 c=dir+alb*(1-metal)*lerp(float3(.30,.26,.24),float3(.62,.74,.95),up)*.5+TEnv.SampleLevel(SLin,reflect(-V,N),rough*7).rgb*envBRDF(f0,rough,nv)*lerp(.5,1,up); return float4(lerp(c,alb*(1+glow*3),saturate(glow)),1);
+    float3 f0=lerp(.05,alb,metal), F=F_s(f0,saturate(dot(V,H))); float up=N.y*.5+.5; float3 dir=(alb*(1-metal)*(1-F)+min(a2/(3.14159*d*d)*.25,30)*F)*nl*sh*float3(2.5,2.3,2.0)*moodSun();
+    float3 c=dir+alb*(1-metal)*(lerp(float3(.30,.26,.24),float3(.62,.74,.95),up)*.5*lerp(moodAmb(),1,.35)+lamps(i.wp,N)*.28)+TEnv.SampleLevel(SLin,reflect(-V,N),rough*7).rgb*envBRDF(f0,rough,nv)*lerp(.5,1,up); return float4(lerp(c,alb*(1+glow*3),saturate(glow)),1);
   }
   bool wrapT = P.y < 2.5;
   float4 t = wrapT ? TAlb.Sample(SWrap, i.uv) : TAlb.Sample(SAniso, i.uv);
@@ -108,11 +115,11 @@ float4 meshColor(VOut i) {
   float a=rough*rough, a2=a*a, d=nh*nh*(a2-1)+1, D=a2/(3.14159*d*d);
   float k=(rough+1)*(rough+1)/8, G=1/((nl*(1-k)+k)*(nv*(1-k)+k)*4);
   float3 f0=lerp(.045,alb,metal), F=F_s(f0,vh);
-  float3 sunC=float3(1.0,.93,.80)*2.0;
+  float3 sunC=float3(1.0,.93,.80)*2.0*moodSun();
   float3 direct=(alb*(1-metal)*(1-F)+min(D*G,40)*F*0.8)*nl*sh*sunC;
   float up=N.y*.5+.5;
   float3 sky=TEnv.SampleLevel(SLin,N,7).rgb;
-  float3 amb=lerp(float3(.30,.26,.24),float3(.58,.70,.92),up)*.46;
+  float3 amb=lerp(float3(.30,.26,.24),float3(.58,.70,.92),up)*.46*moodAmb()+lamps(i.wp,N);
   float3 R=reflect(-V,N);
   float3 env=TEnv.SampleLevel(SLin,R,rough*7).rgb;
   if (Fx.y>.5 && N.y>.9 && abs(i.wp.y-Opt.z)<0.0035) {
@@ -126,7 +133,7 @@ float4 meshColor(VOut i) {
 // a single invalid pixel would spread through the reflection mips and the bloom, so none may leave the shader
 float4 psMesh(VOut i) : SV_Target { if (dot(i.n,i.n)<1e-8) i.n=float3(0,1,0); float4 c=meshColor(i); return any(isnan(c))||any(isinf(c)) ? float4(0,0,0,1) : clamp(c,0,60); }
 // soft additive particles
-float4 psGlow(VOut i):SV_Target { float4 t=TAlb.Sample(SAniso,i.uv); return float4(lin(t.rgb)*lin(i.c.rgb)*Color.rgb*Mat.z,0); }
+float4 psGlow(VOut i):SV_Target { if(Mat.w>1.5){ float2 q=i.uv*2-1; float g=saturate(1-dot(q,q)); return float4(i.c.rgb*g*g*Mat.z,0); } float4 t=TAlb.Sample(SAniso,i.uv); return float4(lin(t.rgb)*lin(i.c.rgb)*Color.rgb*Mat.z,0); }
 
 struct QOut { float4 pos:SV_Position; float2 uv:TEXCOORD0; float4 c:COLOR0; };
 QOut vs2D(VIn i){ QOut o; o.pos=float4(i.p.xy,0,1); o.uv=i.uv; o.c=i.c; return o; }
@@ -143,11 +150,15 @@ float n3(float3 p){ float3 i=floor(p),f=frac(p); f=f*f*(3-2*f); float r=0; [unro
 float fbm(float3 p){ float r=0,a=.5; [unroll]for(int i=0;i<6;i++){ r+=a*n3(p); p=p*2.03+7.1; a*=.5;} return r; }
 float3 skyColor(float3 d, float t, bool sun){
   float h=saturate(d.y);
-  float3 c=lerp(float3(.62,.74,.88),float3(.10,.26,.62),pow(h,.55));
+  int md=(int)(Mood.x+.5); bool dark=md>=2;
+  float3 c=md==0?lerp(float3(.62,.74,.88),float3(.10,.26,.62),pow(h,.55)):md==1?lerp(lerp(float3(1.25,.50,.20),float3(.72,.30,.42),smoothstep(0,.22,h)),float3(.12,.12,.40),pow(h,.6)):md==2?lerp(float3(.07,.11,.26),float3(.008,.014,.06),pow(h,.45)):lerp(float3(.05,.17,.24),float3(.008,.02,.07),pow(h,.45));
+  float3 cloudA=md==0?float3(1.25,1.2,1.12):md==1?float3(1.5,.72,.45):float3(.16,.20,.34), cloudB=md==0?float3(.55,.60,.70):md==1?float3(.42,.22,.38):float3(.03,.04,.10);
+  if(dark && d.y>0){ float3 g=d*150, id=floor(g), fr=frac(g)-.5; float s=frac(sin(dot(id,float3(127.1,311.7,74.7)))*43758.5453); if(s>.985){ float tw=.65+.35*sin(t*3+s*9000); c+=smoothstep(.32,.0,length(fr))*tw*(s-.985)*90*float3(.85,.92,1.1)*smoothstep(0,.12,d.y); } }
+  if(md==3 && d.y>0){ float az=atan2(d.x,d.z); for(int b=0;b<3;b++){ float y0=.16+b*.13+.07*sin(az*(3+b)+t*.12+b*2)+.04*sin(az*9-t*.2+b); float k=(d.y-y0); float a=k<0?exp(k*60):exp(-k*(7+b*2)); float ray=.55+.45*sin(az*46+sin(az*11+t*.3)*5+b*7); c+=lerp(float3(.10,.95,.45),float3(.55,.18,.95),saturate(k*4))*a*ray*(.62-b*.14); } }
   if(d.y>0.01){ float2 q=d.xz/(d.y+.12); float f=fbm(float3(q*1.3,t*.01)); float cl=smoothstep(.46,.78,f); float lit=smoothstep(.4,.9,fbm(float3(q*1.3+Sun.xz*.15,t*.01)));
-    c=lerp(c,lerp(float3(1.25,1.2,1.12),float3(.55,.60,.70),lit),cl*smoothstep(0.01,.2,d.y)); }
-  else c=lerp(float3(.50,.60,.70),float3(.06,.16,.26),saturate(-d.y*3));
-  if(sun){ float s=saturate(dot(d,normalize(Sun.xyz))); c+=float3(1,.85,.6)*(pow(s,900)*40+pow(s,30)*.35); }
+    c=lerp(c,lerp(cloudA,cloudB,lit),cl*smoothstep(0.01,.2,d.y)*(md==3?.25:md==2?.6:1)); }
+  else c=lerp(c,(md==0?float3(.06,.16,.26):md==1?float3(.16,.10,.18):float3(.01,.03,.08)),saturate(-d.y*3));
+  if(sun){ float s=saturate(dot(d,normalize(Sun.xyz))); if(dark) c+=float3(.75,.85,1.1)*(smoothstep(.9988,.9991,s)*3+pow(s,60)*.12); else c+=float3(1,.85,.6)*moodSun()*(pow(s,900)*40+pow(s,30)*.35); }
   return c;
 }
 float4 psCube(SOut i):SV_Target{ float2 q=i.uv*2-1; q.y=-q.y; float3 d; int f=(int)Face.x;
@@ -181,6 +192,11 @@ float4 psFinal(SOut i):SV_Target{
   float2 v=i.uv*2-1; c*=1-dot(v,v)*.10; float gy=dot(c,float3(.3,.59,.11)); c=saturate(lerp(gy.xxx,c,1.13)); c=lerp(c,c*c*(3-2*c),.22);
   c+=(hash12(i.pos.xy)-.5)/255; 
   return float4(c*Opt.y,1); }
-float4 psCopy(SOut i):SV_Target{ return float4(TSrc.SampleLevel(SLin,i.uv,0).rgb,1); }
+// two eye images into one: 1 red/cyan glasses (Dubois matrices), 2 side by side
+float4 psStereo(SOut i):SV_Target{
+  if(Face.x>1.5){ bool rt=i.uv.x>=.5; float2 u=float2(rt?i.uv.x*2-1:i.uv.x*2,i.uv.y); return float4(rt?TBloom.SampleLevel(SLin,u,0).rgb:TSrc.SampleLevel(SLin,u,0).rgb,1); }
+  float3 a=lin(TSrc.SampleLevel(SLin,i.uv,0).rgb), b=lin(TBloom.SampleLevel(SLin,i.uv,0).rgb);
+  float3 c=float3(dot(a,float3(.437,.449,.164)),dot(a,float3(-.062,-.062,-.024)),dot(a,float3(-.048,-.050,-.017)))+float3(dot(b,float3(-.011,-.032,-.007)),dot(b,float3(.377,.761,.009)),dot(b,float3(-.026,-.093,1.234)));
+  return float4(srgb(saturate(c)),1); }
 // sky background
 float4 psSky(SOut i):SV_Target{ float3 a=wpos(i.uv,.5); float3 d=normalize(a-Cam.xyz); return float4(skyColor(d,Cam.w,true),1); }

@@ -1,5 +1,5 @@
 ﻿; AirXonix HD installer. Contains no file of the original game: it copies them from the AirXonix that is already on this PC.
-#define Ver "1.0.0"
+#define Ver "1.1.0"
 #define OrigMD5 "7b1030cf6f1c7cf2519be1ca0d0fe99b"
 [Setup]
 AppId={{7C0B0B5E-0B0E-4C53-9A53-AE1F0E1D4A41}

@@ -3,8 +3,12 @@
 #include <commctrl.h>
 #include <windowsx.h>
 #include <algorithm>
-enum { RES = 100, MODE, QUAL, LANG_, HEROC, EXTRA, VSYNC, PLAY, QUIT };
-static HWND dlg, ctl[200]; static HFONT fnt, big; static HBITMAP art[7]; static std::vector<std::pair<int, int>> modes; static int result; static float dpi; static HBRUSH bg;
+#include <commdlg.h>
+#include <shellapi.h>
+#pragma comment(lib, "comdlg32")
+enum { RES = 100, MODE, QUAL, LANG_, HEROC, EXTRA, VSYNC, PLAY, QUIT, VIEW_, GLASS, SONG, GIFT, DUAL };
+const int BAN = HEROES;      // index of the banner picture
+static HWND dlg, ctl[200]; static HFONT fnt, big; static HBITMAP art[HEROES+1]; static std::vector<std::pair<int, int>> modes; static int result; static float dpi; static HBRUSH bg;
 static int S(int v) { return (int)(v*dpi+.5f); }
 static bool he() { return g_set.hebrew != 0; }
 static const wchar_t* tr(const wchar_t* h, const wchar_t* e) { return he() ? h : e; }
@@ -20,21 +24,30 @@ static void fill() {
   std::vector<std::wstring> r; int sel = 0; for (size_t i = 0; i < modes.size(); i++) { wchar_t b[64]; swprintf_s(b, L"\u202a%d × %d\u202c%s", modes[i].first, modes[i].second, modes[i].second == 2160 ? L"  (4K)" : modes[i].second == 1440 ? L"  (2K)" : L""); r.push_back(b); if (modes[i].first == s.w && modes[i].second == s.h) sel = (int)i; }
   int x = 24, f = 170, w = 250, y = 250, d = 42; text(x, y, 140, tr(L"רזולוציה", L"Resolution")); combo(RES, f, y, w, r, sel); y += d; text(x, y, 140, tr(L"תצוגה", L"Display")); combo(MODE, f, y, w, {tr(L"מסך מלא", L"Full screen"), tr(L"חלון", L"Window")}, !s.fullscreen);
   y += d; text(x, y, 140, tr(L"איכות גרפיקה", L"Quality")); combo(QUAL, f, y, w, {tr(L"רגילה", L"Normal"), tr(L"גבוהה", L"High"), tr(L"מרבית", L"Ultra")}, s.msaa >= 8 ? 2 : s.quality >= 2 ? 1 : 0); y += d; text(x, y, 140, tr(L"שפה", L"Language")); combo(LANG_, f, y, w, {L"עברית", L"English"}, !s.hebrew);
-  y += d; text(x, y, 140, tr(L"דמות", L"Character")); combo(HEROC, f, y, w, {tr(L"הכלי המקורי", L"Original ship"), tr(L"רובוט", L"Robot"), tr(L"דבורה", L"Bee"), tr(L"חתול מעופף", L"Flying cat"), tr(L"חייזר", L"Alien"), tr(L"מסוק", L"Helicopter")}, s.hero);
+  y += d; text(x, y, 140, tr(L"דמות", L"Character")); combo(HEROC, f, y, w, std::vector<std::wstring>(he() ? kHeroHe : kHeroEn, (he() ? kHeroHe : kHeroEn)+HEROES), s.hero);
+  y += d; text(x, y, 140, tr(L"מצלמה", L"Camera")); combo(VIEW_, f, y, w, {tr(L"קלאסית, מלמעלה", L"Classic, from above"), tr(L"תלת־ממד, מבט קרוב", L"3D, close view"), tr(L"תלת־ממד, מבט טייס", L"3D, chase view"), tr(L"תלת־ממד, מתוך התא", L"3D, cockpit")}, s.view);
+  y += d; text(x, y, 140, tr(L"משקפי תלת־ממד", L"3D glasses")); combo(GLASS, f, y, w, {tr(L"בלי", L"Off"), tr(L"אדום־כחול", L"Red/cyan"), tr(L"טלוויזיית 3D", L"3D TV, side by side")}, s.stereo);
+  y += d; text(x, y, 140, tr(L"מסכים", L"Screens")); combo(DUAL, f, y, w, {tr(L"מסך אחד", L"One screen"), tr(L"שני מסכים: זווית נוספת", L"Two: another angle"), tr(L"שני מסכים: לוח אחד ענק", L"Two: one huge board")}, s.dual);
+  y += d; text(x, y, 140, tr(L"שיר למסיבה", L"Party song")); { std::wstring n = s.song.empty() ? tr(L"המנגינה של המשחק", L"The built-in tune") : s.song.substr(s.song.find_last_of(L'\\')+1); button(SONG, f, y, w, 30, n.c_str(), BS_PUSHBUTTON); }
   y += d; button(EXTRA, x, y, 396, 26, tr(L"אויבים, מכשולים וכוחות חדשים", L"New enemies, obstacles and power-ups"), BS_AUTOCHECKBOX); Button_SetCheck(ctl[EXTRA], s.extras); button(VSYNC, x, y+30, 396, 26, tr(L"סנכרון למסך (VSync)", L"VSync"), BS_AUTOCHECKBOX); Button_SetCheck(ctl[VSYNC], s.vsync);
-  button(PLAY, 450, 452, 180, 56, tr(L"שחק", L"Play"), BS_DEFPUSHBUTTON); button(QUIT, 450, 516, 180, 32, tr(L"יציאה", L"Exit"), 0); SetWindowTextW(dlg, L"AirXonix HD"); InvalidateRect(dlg, 0, 1); SetFocus(ctl[PLAY]);
+  button(GIFT, 450, 446, 180, 34, tr(L"♪ מתנה בשבילך", L"♪ A gift for you"), 0); button(PLAY, 450, 596, 180, 56, tr(L"שחק", L"Play"), BS_DEFPUSHBUTTON); text(x, y+64, 620, tr(L"במשחק: F4 דמות, F5 מצלמה, F6 משקפיים, F7 מסיבה, F8 מסכים, F12 צילום", L"In the game: F4 character, F5 camera, F6 glasses, F7 party, F8 screens, F12 screenshot")); button(QUIT, 450, 658, 180, 32, tr(L"יציאה", L"Exit"), 0); SetWindowTextW(dlg, L"AirXonix HD"); InvalidateRect(dlg, 0, 1); SetFocus(ctl[PLAY]);
 }
-static void read() { Settings& s = g_set; auto& m = modes[std::max(0, ComboBox_GetCurSel(ctl[RES]))]; s.w = m.first; s.h = m.second; s.fullscreen = !ComboBox_GetCurSel(ctl[MODE]); int q = ComboBox_GetCurSel(ctl[QUAL]); s.quality = q ? 2 : 1; s.msaa = q == 2 ? 8 : q == 1 ? 4 : 2; s.hebrew = !ComboBox_GetCurSel(ctl[LANG_]); s.hero = std::max(0, ComboBox_GetCurSel(ctl[HEROC])); s.extras = Button_GetCheck(ctl[EXTRA]); s.vsync = Button_GetCheck(ctl[VSYNC]); }
+static void read() { Settings& s = g_set; auto& m = modes[std::max(0, ComboBox_GetCurSel(ctl[RES]))]; s.w = m.first; s.h = m.second; s.fullscreen = !ComboBox_GetCurSel(ctl[MODE]); int q = ComboBox_GetCurSel(ctl[QUAL]); s.quality = q ? 2 : 1; s.msaa = q == 2 ? 8 : q == 1 ? 4 : 2; s.hebrew = !ComboBox_GetCurSel(ctl[LANG_]); s.hero = std::max(0, ComboBox_GetCurSel(ctl[HEROC])); s.view = std::max(0, ComboBox_GetCurSel(ctl[VIEW_])); s.stereo = std::max(0, ComboBox_GetCurSel(ctl[GLASS])); s.dual = std::max(0, ComboBox_GetCurSel(ctl[DUAL])); s.extras = Button_GetCheck(ctl[EXTRA]); s.vsync = Button_GetCheck(ctl[VSYNC]); }
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
   switch (m) {
     case WM_COMMAND: {
       int id = LOWORD(a), n = HIWORD(a); if (id == PLAY || id == IDOK) { read(); SaveSettings(); result = 1; DestroyWindow(w); } else if (id == QUIT || id == IDCANCEL) { result = 0; DestroyWindow(w); }
+      else if (id == GIFT) ShellExecuteW(w, L"open", L"https://www.youtube.com/watch?v=dQw4w9WgXcQ", 0, 0, SW_SHOWNORMAL);      // the official video
+      else if (id == SONG) {      // the player's own music file; cancelling goes back to the built-in tune
+        read(); wchar_t f[MAX_PATH] = L"", cd[MAX_PATH]; GetCurrentDirectoryW(MAX_PATH, cd); OPENFILENAMEW o = {sizeof o}; o.hwndOwner = w; o.lpstrFile = f; o.nMaxFile = MAX_PATH; o.lpstrFilter = L"MP3, WAV, M4A\0*.mp3;*.wav;*.m4a;*.wma\0"; o.Flags = OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_HIDEREADONLY; o.lpstrTitle = tr(L"בחירת שיר למסיבה", L"Choose a party song");
+        g_set.song = GetOpenFileNameW(&o) ? f : L""; SetCurrentDirectoryW(cd); PostMessageW(w, WM_APP, 0, 0);
+      }
       else if (id == LANG_ && n == CBN_SELCHANGE) { read(); PostMessageW(w, WM_APP, 0, 0); } else if (id == HEROC && n == CBN_SELCHANGE) { g_set.hero = ComboBox_GetCurSel(ctl[HEROC]); InvalidateRect(w, 0, 0); } return 0; }
     case WM_APP: fill(); return 0;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: {
       PAINTSTRUCT p; HDC d = BeginPaint(w, &p); RECT r; GetClientRect(w, &r); FillRect(d, &r, bg); HDC c = CreateCompatibleDC(d); DWORD keep = he() ? NOMIRRORBITMAP : 0;
-      HGDIOBJ o = SelectObject(c, art[6]); BitBlt(d, 0, 0, r.right, S(232), c, 0, 0, SRCCOPY|keep); int h = std::max(0, std::min(5, g_set.hero)); if (art[h]) { SelectObject(c, art[h]); BitBlt(d, S(450), S(250), S(180), S(180), c, 0, 0, SRCCOPY|keep); } SelectObject(c, o); DeleteDC(c); EndPaint(w, &p); return 0; }
+      HGDIOBJ o = SelectObject(c, art[BAN]); BitBlt(d, 0, 0, r.right, S(232), c, 0, 0, SRCCOPY|keep); int h = std::max(0, std::min(HEROES-1, g_set.hero)); if (art[h]) { SelectObject(c, art[h]); BitBlt(d, S(450), S(250), S(180), S(180), c, 0, 0, SRCCOPY|keep); } SelectObject(c, o); DeleteDC(c); EndPaint(w, &p); return 0; }
     case WM_CTLCOLORSTATIC: case WM_CTLCOLORBTN: SetTextColor((HDC)a, RGB(20, 28, 48)); SetBkMode((HDC)a, TRANSPARENT); return (LRESULT)bg;
     case WM_CLOSE: result = 0; DestroyWindow(w); return 0;
     case WM_DESTROY: dlg = 0; return 0;
@@ -44,10 +57,10 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
 bool Launcher(HINSTANCE h) {
   // modern control style: borrow the manifest that ships with the shell
   wchar_t sys[MAX_PATH]; GetSystemDirectoryW(sys, MAX_PATH); ACTCTXW ac = {sizeof ac}; ac.dwFlags = ACTCTX_FLAG_RESOURCE_NAME_VALID|ACTCTX_FLAG_SET_PROCESS_DEFAULT*0|ACTCTX_FLAG_ASSEMBLY_DIRECTORY_VALID; ac.lpSource = L"shell32.dll"; ac.lpAssemblyDirectory = sys; ac.lpResourceName = MAKEINTRESOURCEW(124); HANDLE ctx = CreateActCtxW(&ac); ULONG_PTR ck = 0; if (ctx != INVALID_HANDLE_VALUE) ActivateActCtx(ctx, &ck);
-  INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic); HDC dc = GetDC(0); dpi = GetDeviceCaps(dc, LOGPIXELSY)/96.f; ReleaseDC(0, dc); modes.clear(); DEVMODEW dm = {}; dm.dmSize = sizeof dm;
+  INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic); HDC dc = GetDC(0); dpi = GetDeviceCaps(dc, LOGPIXELSY)/96.f; ReleaseDC(0, dc); { RECT wa; SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0); dpi = std::min(dpi, (wa.bottom-wa.top-48)/732.f); } modes.clear(); DEVMODEW dm = {}; dm.dmSize = sizeof dm;
   for (int i = 0; EnumDisplaySettingsW(0, i, &dm); i++) if (dm.dmPelsWidth >= 1024 && dm.dmPelsHeight >= 720 && dm.dmPelsWidth*9 >= dm.dmPelsHeight*12) modes.push_back({dm.dmPelsWidth, dm.dmPelsHeight}); modes.push_back({g_set.w, g_set.h}); std::sort(modes.begin(), modes.end(), [](auto& a, auto& b) { return a.second != b.second ? a.second > b.second : a.first > b.first; }); modes.erase(std::unique(modes.begin(), modes.end()), modes.end());
   bg = CreateSolidBrush(RGB(236, 240, 248)); fnt = CreateFontW(-S(15), 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); big = CreateFontW(-S(24), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-  int W = S(654), H = S(566); for (int i = 0; i < 6; i++) art[i] = load(g_dir+L"ui\\hero"+std::to_wstring(i)+L".png", S(180), S(180)); art[6] = load(g_dir+L"ui\\banner.png", W, S(232));
+  int W = S(654), H = S(732); for (int i = 0; i < HEROES; i++) art[i] = load(g_dir+L"ui\\hero"+std::to_wstring(i)+L".png", S(180), S(180)); art[BAN] = load(g_dir+L"ui\\banner.png", W, S(232));
   WNDCLASSW wc = {}; wc.lpfnWndProc = proc; wc.hInstance = h; wc.hCursor = LoadCursorW(0, IDC_ARROW); wc.lpszClassName = L"AirXonixHDStart"; wc.hIcon = LoadIconW(h, MAKEINTRESOURCEW(101)); RegisterClassW(&wc); DWORD st = WS_POPUP|WS_CAPTION|WS_SYSMENU; RECT r = {0, 0, W, H}; AdjustWindowRect(&r, st, 0);
   dlg = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"AirXonix HD", st, (GetSystemMetrics(SM_CXSCREEN)-(r.right-r.left))/2, (GetSystemMetrics(SM_CYSCREEN)-(r.bottom-r.top))/2, r.right-r.left, r.bottom-r.top, 0, 0, h, 0); result = 0; fill(); ShowWindow(dlg, SW_SHOW); SetForegroundWindow(dlg);
   MSG m; while (dlg && GetMessageW(&m, 0, 0, 0) > 0) if (!IsDialogMessageW(dlg, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
