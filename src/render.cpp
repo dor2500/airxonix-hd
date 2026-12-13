@@ -25,7 +25,7 @@ static ID3D11Device* D;
 static ID3D11DeviceContext* C;
 static IDXGISwapChain1* SC;
 static int RW, RH;
-static int MS = 4, lite = 0; static float kScale[] = {1, .75f, .55f, .4f};      // lite: how far the picture was lightened for a slow PC
+static int MS = 4, lite = 0; static bool away = false; static const float kScale[] = {1, .75f, .8f, .65f, .6f}; static bool soft = false; static bool cheap() { return lite >= 2; }      // lite: how far the picture was lightened for a slow PC
 static int fullW, fullH;      // RH is smaller while the overview on the second screen is drawn
 static HWND wnd1;
 
@@ -38,7 +38,7 @@ static UINT vbCap = 0;
 static ID3D11InputLayout* IL;
 static std::map<std::string, ID3D11VertexShader*> VS;
 static std::map<std::string, ID3D11PixelShader*> PS;
-static ID3D11SamplerState *sAniso, *sLin, *sCmp, *sWrap;
+static ID3D11SamplerState *sAniso, *sLin, *sCmp, *sWrap, *sWrapL;
 static ID3D11RasterizerState *rsNo, *rsShadow;
 static ID3D11DepthStencilState *dsZ, *dsTest, *dsAlways, *dsOff;
 static ID3D11BlendState *bsOff, *bsAdd, *bsAlpha;
@@ -70,6 +70,7 @@ static int curTex = 0, curZ = 1, curBlend = 0, dumpN = 0;
 static LARGE_INTEGER qf, q0;
 float R_Time() { LARGE_INTEGER q; QueryPerformanceCounter(&q); return (float)((q.QuadPart - q0.QuadPart) / (double)qf.QuadPart); }
 M34 M34::id() { M34 r; memset(&r, 0, sizeof r); r.m[0] = r.m[4] = r.m[8] = 1; return r; }
+bool R_Soft() { return soft; }
 int R_W() { return RW; }
 int R_H() { return RH; }
 
@@ -98,7 +99,7 @@ static RT mkRT(int w, int h, DXGI_FORMAT f, int ms = 1, bool depth = false, int 
 }
 static void mkTargets(int W, int H) {      // everything that is drawn at screen size
   const int ms = MS; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
-  rtMS = mkRT(W, H, hdr, ms); rtHDR = ms > 1 ? mkRT(W, H, hdr) : rtMS; rtDepthMS = mkRT(W, H, hdr, ms, true);
+  rtMS = mkRT(W, H, soft ? DXGI_FORMAT_R11G11B10_FLOAT : hdr, ms); rtHDR = ms > 1 ? mkRT(W, H, hdr) : rtMS; rtDepthMS = mkRT(W, H, hdr, ms, true);
   rtDepth = mkRT(W/2, H/2, DXGI_FORMAT_R32_FLOAT); rtAO = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM); rtAO2 = mkRT(W/2, H/2, DXGI_FORMAT_R8_UNORM);
   rtRefl = mkRT(W/2, H/2, hdr, 1, false, 5); rtReflD = mkRT(W/2, H/2, hdr, 1, true);
   for (int i = 0, bw = W/2, bh = H/2; i < 7; i++, bw /= 2, bh /= 2) bloom[i] = mkRT(std::max(bw, 2), std::max(bh, 2), DXGI_FORMAT_R11G11B10_FLOAT);
@@ -108,9 +109,9 @@ static void mkLite() {      // (re)creates the targets for the current step; goe
   for (;; lite++) {
     C->OMSetRenderTargets(0, 0, 0); SRV* n[8] = {}; C->PSSetShaderResources(0, 8, n);
     if (rtHDR.t == rtMS.t) rtHDR = RT(); for (RT* r : {&rtMS, &rtHDR, &rtDepthMS, &rtDepth, &rtAO, &rtAO2, &rtRefl, &rtReflD, &rtShadow}) freeRT(*r); for (RT& r : bloom) freeRT(r); C->Flush();
-    MS = lite ? 1 : g_set.msaa; int sm = g_set.quality >= 2 && !lite ? 4096 : lite > 1 ? 1024 : 2048; rtShadow = mkRT(sm, sm, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true);
+    MS = lite ? 1 : g_set.msaa; int sm = g_set.quality >= 2 && !lite ? 4096 : cheap() ? 1024 : 2048; rtShadow = mkRT(sm, sm, DXGI_FORMAT_R16G16B16A16_FLOAT, 1, true);
     mkTargets((int)(fullW*kScale[lite]) & ~1, (int)(fullH*kScale[lite]) & ~1);
-    if ((rtMS.r && rtHDR.r && rtHDR.s && rtDepthMS.d && rtShadow.d && rtRefl.r && bloom[6].r) || lite >= 3) return; logf("not enough graphics memory, step %d", lite+1);
+    if ((rtMS.r && rtHDR.r && rtHDR.s && rtDepthMS.d && rtShadow.d && rtRefl.r && bloom[6].r) || lite >= 4) return; logf("not enough graphics memory, step %d", lite+1);
   }
 }
 static ID3D11Buffer* mkCB(int sz) {
@@ -122,8 +123,8 @@ static void upCB(ID3D11Buffer* b, const void* p, int sz) {
   if (SUCCEEDED(C->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) { memcpy(m.pData, p, sz); C->Unmap(b, 0); }
 }
 static ID3DBlob* compile(const char* fn, const char* tgt) {
-  ID3DBlob *b = 0, *e = 0;
-  HRESULT h = D3DCompile(kShaderSrc, strlen(kShaderSrc), "hd.hlsl", 0, 0, fn, tgt, D3DCOMPILE_OPTIMIZATION_LEVEL3|D3DCOMPILE_IEEE_STRICTNESS, 0, &b, &e);
+  ID3DBlob *b = 0, *e = 0; std::string n = fn; const bool l = n.back() == 'L'; if (l) n.pop_back(); const D3D_SHADER_MACRO lm[] = {{"LITE", "1"}, {0, 0}};      // psMeshL = psMesh, light version
+  HRESULT h = D3DCompile(kShaderSrc, strlen(kShaderSrc), "hd.hlsl", l ? lm : 0, 0, n.c_str(), tgt, D3DCOMPILE_OPTIMIZATION_LEVEL3|D3DCOMPILE_IEEE_STRICTNESS, 0, &b, &e);
   if (FAILED(h)) logf("shader %s: %s", fn, e ? (char*)e->GetBufferPointer() : "?");
   REL(e); return b;
 }
@@ -303,7 +304,7 @@ static GpuMesh* getMesh(MeshHdr* h) {
   };
   for (auto& t : tr) for (int e = 0; e < 3; e++) { add(t.v[e], t.v[(e+1)%3]); add(t.v[(e+1)%3], t.v[e]); }
   auto get = [&](int a, int b, float* o) { CP& c = ec[E(q3(&v[a].x), q3(&v[b].x))]; for (int k = 0; k < 3; k++) o[k] = c.p[k]/std::max(c.n, 1); };
-  int S = tr.size() > 400 ? 4 : tr.size() > 120 ? 6 : 8; std::vector<Vtx> out; out.reserve(tr.size()*S*S*3);
+  int S = soft ? tr.size() > 400 ? 1 : tr.size() > 120 ? 2 : 3 : tr.size() > 400 ? 4 : tr.size() > 120 ? 6 : 8; std::vector<Vtx> out; out.reserve(tr.size()*S*S*3);
   for (auto& t : tr) {
     int i = t.v[0], j = t.v[1], k = t.v[2]; const MeshVert &A = v[i], &B = v[j], &Q = v[k]; float c[10][3];
     memcpy(c[0], &A.x, 12); memcpy(c[1], &B.x, 12); memcpy(c[2], &Q.x, 12);
@@ -584,7 +585,7 @@ float R_focus[3] = {.5f, 0, .5f};
 void R_Lamp(int i, const float* p, float rad, float r, float g, float b) { float* q = F.LPos+i*4; q[0] = p[0]; q[1] = p[1]; q[2] = p[2]; q[3] = rad; q = F.LCol+i*4; q[0] = r; q[1] = g; q[2] = b; }
 static int moodNow = 0, moodNew = 0;
 void R_Mood(int m) { moodNew = m; }
-static void setSamplers() { ID3D11SamplerState* ss[4] = {sAniso, sLin, sCmp, sWrap}; C->PSSetSamplers(0, 4, ss); ID3D11Buffer* cb[3] = {cbF, cbO, cbC}; C->VSSetConstantBuffers(0, 3, cb); C->PSSetConstantBuffers(0, 3, cb); }
+static void setSamplers() { ID3D11SamplerState* ss[4] = {cheap() ? sLin : sAniso, sLin, sCmp, cheap() ? sWrapL : sWrap}; C->PSSetSamplers(0, 4, ss); ID3D11Buffer* cb[3] = {cbF, cbO, cbC}; C->VSSetConstantBuffers(0, 3, cb); C->PSSetConstantBuffers(0, 3, cb); }
 
 static void drawCube() {
     const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT; F.Mood[0] = (float)moodNow; F.Sun[0] = -.5f; F.Sun[1] = .707f; F.Sun[2] = -.5f; F.Sun[3] = .2f; upCB(cbF, &F, sizeof F); setSamplers();
@@ -607,6 +608,9 @@ bool R_Init(HWND w, int W, int H) {
   if (FAILED(h) || fl < D3D_FEATURE_LEVEL_11_0) { logf("no Direct3D 11 device %08x", (unsigned)h); return false; }
   IDXGIDevice1* dd = 0; IDXGIAdapter* ad = 0; IDXGIFactory2* f2 = 0; DXGI_ADAPTER_DESC de;
   D->QueryInterface(IID_PPV_ARGS(&dd)); dd->SetMaximumFrameLatency(1); dd->GetAdapter(&ad); ad->GetDesc(&de); ad->GetParent(IID_PPV_ARGS(&f2));
+  soft = de.VendorId == 0x1414 && de.DeviceId == 0x8c;      // no graphics card: Windows draws with the processor
+  DWORD_PTR pm = 0, sm0 = 0; GetProcessAffinityMask(GetCurrentProcess(), &pm, &sm0); int cores = 0; for (; pm; pm &= pm-1) cores++;
+  if (soft) { const int top = cores <= 4 ? 540 : 720; if (H > top) { W = W*top/H & ~1; H = top; RW = W; RH = H; } }
   logf("GPU: %ls, %dx%d", de.Description, W, H);
   DXGI_SWAP_CHAIN_DESC1 sd = {}; sd.Width = W; sd.Height = H; sd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; sd.SampleDesc.Count = 1; sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.BufferCount = 2; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD; sd.Scaling = DXGI_SCALING_STRETCH;
   h = f2->CreateSwapChainForHwnd(D, w, &sd, 0, 0, &SC);
@@ -617,15 +621,15 @@ bool R_Init(HWND w, int W, int H) {
   int ms = std::max(1, g_set.msaa); UINT ql = 0;
   while (ms > 1) { D->CheckMultisampleQualityLevels(DXGI_FORMAT_R16G16B16A16_FLOAT, ms, &ql); if (ql) break; ms /= 2; }
   g_set.msaa = ms; const DXGI_FORMAT hdr = DXGI_FORMAT_R16G16B16A16_FLOAT;
-  fullW = W; fullH = H; lite = std::max(0, std::min(3, g_set.lite)); mkLite(); logf("targets ready, step %d, %.1f s", lite, R_Time());
-  { std::map<std::string, std::future<ID3DBlob*>> m; for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS", "psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo"}) m[s] = std::async(std::launch::async, compile, s, s[0] == 'v' ? "vs_5_0" : "ps_5_0"); early = std::move(m); }
+  fullW = W; fullH = H; lite = std::max(soft ? cores <= 2 ? 4 : cores <= 4 ? 3 : 2 : 0, std::min(4, g_set.lite)); mkLite(); logf("targets ready, step %d, %.1f s", lite, R_Time());
+  { std::map<std::string, std::future<ID3DBlob*>> m; for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS", "psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo", "psMeshL", "psSkyL"}) m[s] = std::async(std::launch::async, compile, s, s[0] == 'v' ? "vs_5_0" : "ps_5_0"); early = std::move(m); }
   for (const char* s : {"vsMesh", "vsSpr", "vsShadow", "vs2D", "vsFS"}) mkVS(s);
-  for (const char* s : {"psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo"}) mkPS(s);
+  for (const char* s : {"psMesh", "psGlow", "ps2D", "ps2DWrap", "psText", "psImg", "psCube", "psDown", "psUp", "psDepthRes", "psDepth1", "psAO", "psAOBlur", "psFinal", "psSky", "psStereo", "psMeshL", "psSkyL"}) mkPS(s);
   cbF = mkCB(sizeof F); cbO = mkCB(112); cbC = mkCB(16);
   D3D11_SAMPLER_DESC s = {}; s.Filter = D3D11_FILTER_ANISOTROPIC; s.MaxAnisotropy = 16; s.MaxLOD = 99;
   s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; D->CreateSamplerState(&s, &sAniso);
   s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; D->CreateSamplerState(&s, &sWrap);
-  s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; D->CreateSamplerState(&s, &sLin);
+  s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; D->CreateSamplerState(&s, &sWrapL); s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; D->CreateSamplerState(&s, &sLin);
   s.Filter = D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT; s.ComparisonFunc = D3D11_COMPARISON_GREATER_EQUAL; D->CreateSamplerState(&s, &sCmp);
   D3D11_RASTERIZER_DESC r = {}; r.FillMode = D3D11_FILL_SOLID; r.CullMode = D3D11_CULL_NONE; r.DepthClipEnable = 1; r.MultisampleEnable = 1;
   D->CreateRasterizerState(&r, &rsNo); r.DepthClipEnable = 0; D->CreateRasterizerState(&r, &rsShadow);
@@ -670,7 +674,7 @@ static void scene3D(int first, int last, bool refl) {
     const Cmd& c = cmds[i]; if (c.type == C_TEXT) continue; if (refl && ((c.type != C_MESH && c.type != C_SPR) || !c.z)) continue;
     texFor(c); setObj(c); C->OMSetBlendState(c.blend ? bsAdd : bsOff, 0, ~0u);
     if (c.type == C_2D) { C->VSSetShader(VS["vs2D"], 0, 0); C->PSSetShader(PS["ps2DWrap"], 0, 0); C->OMSetDepthStencilState(dsOff, 0); }
-    else { C->VSSetShader(VS[c.type == C_SPR ? "vsSpr" : "vsMesh"], 0, 0); C->PSSetShader(PS[c.type == C_SPR ? "psGlow" : "psMesh"], 0, 0); C->OMSetDepthStencilState(c.z == 2 ? dsTest : c.z ? dsZ : dsAlways, 0); }
+    else { C->VSSetShader(VS[c.type == C_SPR ? "vsSpr" : "vsMesh"], 0, 0); C->PSSetShader(PS[c.type == C_SPR ? "psGlow" : cheap() ? "psMeshL" : "psMesh"], 0, 0); C->OMSetDepthStencilState(c.z == 2 ? dsTest : c.z ? dsZ : dsAlways, 0); }
     drawCmd(c);
   }
 }
@@ -765,15 +769,15 @@ static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
     if (field && pass2 && G_CamWeight() < .5f) slide = -side2;
     setView(v); bool cast = false; v.floor = false;
     for (int i = v.first; i <= v.last; i++) { cast |= cmds[i].cast; v.floor |= cmds[i].type == C_VTX && cmds[i].lit; }
-    if (k == 0) { toMain(); if (v.first > 0) scene3D(0, v.first-1, false); if (v.floor) { C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); C->VSSetShader(VS["vsFS"], 0, 0); C->PSSetShader(PS["psSky"], 0, 0); C->IASetInputLayout(0); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); C->Draw(3, 0); } }
+    if (k == 0) { toMain(); if (v.first > 0) scene3D(0, v.first-1, false); if (v.floor) { C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); C->VSSetShader(VS["vsFS"], 0, 0); C->PSSetShader(PS[cheap() ? "psSkyL" : "psSky"], 0, 0); C->PSSetShaderResources(4, 1, &cubeS); C->IASetInputLayout(0); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); C->Draw(3, 0); } }
     C->PSSetShaderResources(0, 8, nul); C->OMSetRenderTargets(0, 0, rtShadow.d); C->ClearDepthStencilView(rtShadow.d, D3D11_CLEAR_DEPTH, 0, 0);
-    if (cast) {
+    if (cast && lite < 4) {      // the last step goes without shadows
       vp(rtShadow.w, rtShadow.h); C->RSSetState(rsShadow); C->OMSetBlendState(bsOff, 0, ~0u);
       C->IASetInputLayout(IL); C->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST); C->VSSetShader(VS["vsShadow"], 0, 0); C->PSSetShader(0, 0, 0); C->OMSetDepthStencilState(dsZ, 0);
       for (int i = v.first; i <= v.last; i++) if (cmds[i].cast) { setObj(cmds[i]); drawCmd(cmds[i]); }
       C->RSSetState(rsNo);
     }
-    if (v.floor) {   // mirror image of the actors for the polished floor
+    if (v.floor && !cheap()) {   // mirror image of the actors for the polished floor
       FrameCB K = F; float M[16] = {1,0,0,0, 0,-1,0,0, 0,0,1,0, 0,2*F.Opt[2],0,1}; mul4(M, F.VP, F.VP); F.Opt[3] = -1; F.Cam[1] = 2*F.Opt[2]-F.Cam[1]; upCB(cbF, &F, sizeof F);
       C->OMSetRenderTargets(1, &rtRefl.r, rtReflD.d); C->ClearRenderTargetView(rtRefl.r, zero); C->ClearDepthStencilView(rtReflD.d, D3D11_CLEAR_DEPTH, 0, 0); vp(rtRefl.w, rtRefl.h); scene3D(v.first, v.last, true);
       C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); C->GenerateMips(rtRefl.s); F = K; F.Fx[1] = 1; upCB(cbF, &F, sizeof F);
@@ -782,15 +786,17 @@ static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
     scene3D(v.first, v.last, false);
   }
   C->OMSetRenderTargets(0, 0, 0); C->PSSetShaderResources(0, 8, nul); if (MS > 1) C->ResolveSubresource(rtHDR.t, 0, rtMS.t, 0, DXGI_FORMAT_R16G16B16A16_FLOAT);
-  C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {}; F.Fx[2] = has3 ? 1.f : 0.f; upCB(cbF, &F, sizeof F);
+  C->OMSetDepthStencilState(dsOff, 0); C->OMSetBlendState(bsOff, 0, ~0u); float f4[4] = {}; if (cheap()) has3 = false; F.Fx[2] = has3 ? 1.f : 0.f; upCB(cbF, &F, sizeof F);
   if (has3) {
     f4[0] = 2; upCB(cbC, f4, 16); fs(MS > 1 ? "psDepthRes" : "psDepth1", rtDepth.r, rtDepth.w, rtDepth.h, {0, 0, 0, rtDepthMS.s}); fs("psAO", rtAO.r, rtAO.w, rtAO.h, {0, 0, 0, 0, rtDepth.s});
     f4[0] = 1.f/rtAO.w; f4[1] = 0; upCB(cbC, f4, 16); fs("psAOBlur", rtAO2.r, rtAO.w, rtAO.h, {0, 0, rtAO.s, 0, rtDepth.s});
     f4[0] = 0; f4[1] = 1.f/rtAO.h; upCB(cbC, f4, 16); fs("psAOBlur", rtAO.r, rtAO.w, rtAO.h, {0, 0, rtAO2.s, 0, rtDepth.s});
   }
+  if (!cheap()) {
   for (int i = 0; i < 7; i++) { f4[0] = i == 0 ? 1.f : 0.f; upCB(cbC, f4, 16); fs("psDown", bloom[i].r, bloom[i].w, bloom[i].h, {i ? bloom[i-1].s : rtHDR.s}); }
   f4[1] = 1; upCB(cbC, f4, 16); C->OMSetBlendState(bsAdd, 0, ~0u); for (int i = 5; i >= 0; i--) fs("psUp", bloom[i].r, bloom[i].w, bloom[i].h, {bloom[i+1].s}); C->OMSetBlendState(bsOff, 0, ~0u);
-  fs("psFinal", target, fullW, fullH, {rtHDR.s, bloom[0].s, rtAO.s});
+  }
+  fs("psFinal", target, fullW, fullH, {rtHDR.s, cheap() ? 0 : bloom[0].s, cheap() ? 0 : rtAO.s});
   C->IASetInputLayout(IL); C->VSSetShader(VS["vs2D"], 0, 0);
   for (int i = 0; i < (int)cmds.size() && !alone; i++) {
     const Cmd& c = cmds[i];
@@ -799,6 +805,11 @@ static void renderEye(ID3D11RenderTargetView* target, int last, bool has3) {
     else continue;
     drawCmd(c);
   }
+}
+// Another window has the keyboard. The game used to stop here with its last picture over the whole screen, which looked like a crash.
+void R_Away() {
+  if (cmds.empty() || IsIconic(wnd1)) return; size_t nc = cmds.size(), nd = dyn.size(); int h = RH/18; R_TextAt(g_set.hebrew ? L"המשחק מושהה. לחצו כאן כדי להמשיך" : L"The game is paused. Click here to go on", RW*.5f, RH*.44f, h, 0xffffff, 1, 1);
+  away = true; R_End(); away = false; cmds.resize(nc); dyn.resize(nd);
 }
 static void sized(bool on) { RW = on ? rtMS.w : fullW; RH = on ? rtMS.h : fullH; }      // the 3D picture may be smaller than the screen
 static void renderSecond(int last, bool has3) {
@@ -810,16 +821,17 @@ static void renderSecond(int last, bool has3) {
   for (int i = 0; i < 15; i++) *all[i] = low[i]; RW = LW; RH = LH; renderEye(rtBack2.r, last, has3); RW = w; RH = h; for (int i = 0; i < 15; i++) *all[i] = keep[i];
 }
 // A PC that cannot keep up gets a lighter picture, step by step. Text and read-outs stay at full size.
+
 static void watchSpeed() {
-  static double last = 0; static int n = 0, slow = 0, bad = 0, skip = 10; static float sum = 0, before = 0; LARGE_INTEGER q; QueryPerformanceCounter(&q); double now = q.QuadPart/(double)qf.QuadPart; float dt = (float)(now-last); last = now;
+  static double last = 0; static int n = 0, slow = 0, bad = 0, skip = 10; if (away) { skip = 10; n = slow = bad = 0; } static float sum = 0, before = 0; LARGE_INTEGER q; QueryPerformanceCounter(&q); double now = q.QuadPart/(double)qf.QuadPart; float dt = (float)(now-last); last = now;
   if (dt > 3 || skip > 0) { skip -= dt > .1f ? 3 : 1; return; }      // loading, or back from the background
   n++; sum += dt; slow += dt > 1/38.f; if (sum < 1 || n < 4) return; float avg = sum/n; bad = slow*2 > n ? bad+1 : 0; n = slow = 0; sum = 0;
-  if (bad < 2 || lite >= 3) return; bad = 0; if (before > 0 && avg > before*.9f) return;      // the last step did not help: the card is not what is slow
-  before = avg; lite = std::min(3, lite+(avg > .09f ? 2 : 1)); mkLite(); g_set.lite = lite; SaveSettings(); skip = 5; logf("slow (%.0f ms a frame): picture lightened to step %d", avg*1000, lite);
+  if (bad < 2 || lite >= 4) return; bad = 0; if (before > 0 && avg > before*.9f) return;      // the last step did not help: the card is not what is slow
+  before = avg; lite = std::min(4, lite+(avg > .09f ? 2 : 1)); mkLite(); g_set.lite = lite; SaveSettings(); skip = 5; logf("slow (%.0f ms a frame): picture lightened to step %d", avg*1000, lite);
 }
 static void lost(HRESULT h) {
   if (h != DXGI_ERROR_DEVICE_REMOVED && h != DXGI_ERROR_DEVICE_RESET) return; logf("graphics device lost %08x, reason %08x", (unsigned)h, (unsigned)D->GetDeviceRemovedReason());
-  g_set.lite = std::min(3, lite+1); SaveSettings(); ShowWindow(wnd1, SW_HIDE); if (wnd2) ShowWindow(wnd2, SW_HIDE);
+  g_set.lite = std::min(4, lite+1); SaveSettings(); ShowWindow(wnd1, SW_HIDE); if (wnd2) ShowWindow(wnd2, SW_HIDE);
   MessageBoxW(0, g_set.hebrew ? L"כרטיס המסך הפסיק להגיב והתאפס.\nהפעילו את המשחק שוב. הגרפיקה תהיה קלה יותר." : L"The graphics card stopped responding and was reset.\nPlease start the game again. The graphics will be lighter.", L"AirXonix HD", MB_ICONWARNING|MB_TOPMOST|(g_set.hebrew ? MB_RTLREADING|MB_RIGHT : 0)); ExitProcess(1);
 }
 void R_End() {

@@ -40,6 +40,9 @@ float shadow(float3 wp, float3 n, float2 sp) {
   float4 s = mul(float4(wp + n*0.0008,1), SVP);
   float2 uv = s.xy*float2(.5,-.5)+.5;
   if (any(uv<0)||any(uv>1)) return 1;
+#ifdef LITE      // the light versions are for PCs without a graphics card
+  return TShadow.SampleCmpLevelZero(SCmp, uv, s.z+.0012);
+#else
   float z = s.z + 0.0006, a = hash12(sp)*6.2832, r=0; 
   float ca=cos(a), sa=sin(a);
   // blocker search then PCF with contact-hardening penumbra
@@ -51,8 +54,12 @@ float shadow(float3 wp, float3 n, float2 sp) {
   [unroll] for (int j=0;j<20;j++){ float rr=sqrt((j+.5)/20.0), th=j*2.39996; float2 d=float2(cos(th),sin(th))*rr; d=float2(d.x*ca-d.y*sa,d.x*sa+d.y*ca);
     r+=TShadow.SampleCmpLevelZero(SCmp, uv+d*Fx.x*pen, z); }
   return r/20;
+#endif
 }
 float3 perturb(float3 N, float3 wp, float2 uv, float s, bool wrapT) {
+#ifdef LITE
+  return N;
+#else
   float3 t = (wrapT? TNrm.Sample(SWrap,uv) : TNrm.Sample(SAniso,uv)).xyz*2-1;
   t.xy*=s;
   float3 dp1=ddx(wp), dp2=ddy(wp); float2 d1=ddx(uv), d2=ddy(uv);
@@ -60,6 +67,7 @@ float3 perturb(float3 N, float3 wp, float2 uv, float s, bool wrapT) {
   float3 T=a*d1.x+b*d2.x, B=a*d1.y+b*d2.y; float m=max(dot(T,T),dot(B,B));
   if(m<1e-20) return N; float inv=rsqrt(m);
   return normalize(T*inv*t.x + B*inv*t.y + N*t.z);
+#endif
 }
 float3 F_s(float3 f0,float v){ return f0+(1-f0)*pow(1-v,5); }
 float3 envBRDF(float3 f0,float rough,float nv){
@@ -73,7 +81,11 @@ float3 lamps(float3 wp, float3 N){ float3 r=0; [unroll] for(int k=0;k<2;k++){ fl
 // sea, clouds or land around the field; Mat.z = -1 water, -2 clouds, -3 land
 float4 outside(VOut i) {
   float3 toC=Cam.xyz-i.wp; float dist=length(toC); float3 V=toC/dist; float t=Cam.w; float2 uv=i.uv; float far=1-exp(-dist*dist*.35); float3 c;
+#ifdef LITE
+  float3 hz=TEnv.SampleLevel(SLin,float3(-V.x,.02,-V.z),4).rgb;
+#else
   float3 hz=skyColor(normalize(float3(-V.x,.02,-V.z)),0,false);
+#endif
   if (Mat.z > -1.5) {
     float2 a=TNrm.Sample(SWrap,uv*.9+float2(t*.011,t*.007)).xy+TNrm.Sample(SWrap,uv*1.7-float2(t*.013,-t*.009)).xy+TNrm.Sample(SWrap,uv*.23+float2(-t*.004,t*.005)).xy*1.4-1.7;
     a*=.55*exp(-dist*1.2); float3 N=normalize(float3(a.x,1,a.y)); float3 base=lin(TAlb.Sample(SWrap,uv*.6+a*.10+float2(t*.006,0)).rgb);
@@ -199,4 +211,9 @@ float4 psStereo(SOut i):SV_Target{
   float3 c=float3(dot(a,float3(.437,.449,.164)),dot(a,float3(-.062,-.062,-.024)),dot(a,float3(-.048,-.050,-.017)))+float3(dot(b,float3(-.011,-.032,-.007)),dot(b,float3(.377,.761,.009)),dot(b,float3(-.026,-.093,1.234)));
   return float4(srgb(saturate(c)),1); }
 // sky background
-float4 psSky(SOut i):SV_Target{ float3 a=wpos(i.uv,.5); float3 d=normalize(a-Cam.xyz); return float4(skyColor(d,Cam.w,true),1); }
+float4 psSky(SOut i):SV_Target{ float3 a=wpos(i.uv,.5); float3 d=normalize(a-Cam.xyz); 
+#ifdef LITE
+  return float4(TEnv.SampleLevel(SLin,d,0).rgb,1); }
+#else
+  return float4(skyColor(d,Cam.w,true),1); }
+#endif

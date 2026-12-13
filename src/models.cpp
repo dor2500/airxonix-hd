@@ -13,6 +13,7 @@ struct Build {
     o.uv[0] = metal; o.uv[1] = rough; o.c[0] = col[0]; o.c[1] = col[1]; o.c[2] = col[2]; o.c[3] = 1+glow; return o;
   }
   template <class F> void grid(int U, int W, F f) {      // f(u, w, p, n) with u, w in 0..1
+    if (R_Soft()) { if (U > 8) U = std::max(8, U*2/5); if (W > 6) W = std::max(6, W*2/5 & ~1); }      // without a graphics card every triangle counts
     std::vector<Vtx> g; for (int j = 0; j <= W; j++) for (int i = 0; i <= U; i++) { float p[3], n[3]; f(i/(float)U, j/(float)W, p, n); float l = sqrtf(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]); if (l > 1e-5f && l < 1e9f) for (float& q : n) q /= l; else { n[0] = n[2] = 0; n[1] = p[1] < 0 ? -1.f : 1.f; } g.push_back(vert(p, n)); }
     for (int j = 0; j < W; j++) for (int i = 0; i < U; i++) { int a = j*(U+1)+i, b = a+1, c = a+U+1, d = c+1; for (int k : {a, b, d, a, d, c}) v.push_back(g[k]); }
   }

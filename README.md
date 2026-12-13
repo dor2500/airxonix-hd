@@ -50,7 +50,7 @@
 
 במבט טייס ובתא הטייס החצים יחסיים לכיוון הטיסה: ימינה ושמאלה פונים.
 
-הקובץ אינו חתום דיגיטלית, ולכן Windows עשוי להציג אזהרה. דרושים Windows 10 או 11 וכרטיס מסך עם תמיכה ב-Direct3D 11.
+הקובץ אינו חתום דיגיטלית, ולכן Windows עשוי להציג אזהרה. דרוש Windows 10 או 11. כרטיס מסך עם תמיכה ב-Direct3D 11 נותן את התמונה המלאה. בלי כרטיס מסך המשחק עובד במצב קל, ברזולוציה נמוכה יותר ובלי חלק מהאפקטים.
 
 </div>
 
@@ -75,7 +75,7 @@
 
 A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescreen, a full Hebrew translation (English is still available), thirteen playable characters, a sky heist mode with patrols to outrun, four cameras including a cockpit, 3D glasses modes, play across two monitors, a boss every fifth level, new enemies, obstacles and power-ups.
 
-**You need your own installed copy of the full AirXonix 1.37.** No file of the original game is in this repository or in the installer. The installer finds your copy, copies it to a new folder and adds the upgrade there. Your original installation is not changed.
+**You need your own installed copy of the full AirXonix 1.37.** No file of the original game is in this repository or in the installer. The installer finds your copy, copies it to a new folder and adds the upgrade there. Your original installation is not changed. Without a Direct3D 11 graphics card the game runs in a light mode: lower resolution and fewer effects.
 
 **How it works.** `ddraw.dll` is loaded by the game in place of the old DirectDraw library. It checks that the executable is the supported version, patches the game's drawing calls in memory and renders everything itself. The executable on disk is never modified.
 

@@ -112,6 +112,13 @@ static int __cdecl hEnd() {
   f12 = k; return 1;
 }
 
+static DWORD startT = 0;
+static void toFront(HWND w) {      // Windows refuses a plain request when another program was used last
+  HWND f = GetForegroundWindow(); if (f == w) return; DWORD a = f ? GetWindowThreadProcessId(f, 0) : 0, b = GetCurrentThreadId(); bool j = a && a != b && AttachThreadInput(b, a, TRUE);
+  BringWindowToTop(w); SetForegroundWindow(w); SetFocus(w); if (j) AttachThreadInput(b, a, FALSE);
+}
+static void __cdecl hAway() { __asm { emms } if (!g_test && GetTickCount()-startT < 4000) toFront(G(HWND, gm::HWND_)); R_Away(); MsgWaitForMultipleObjects(0, 0, FALSE, 150, QS_ALLINPUT); }
+
 // ---- start-up: one fake display mode, own launcher, own device
 static void __cdecl hEnum() {
   int h = g_set.h, w = h*4/3; G(int, 0x447c4c) = 1; G(int, 0x447c54) = 0; G(int, 0x447c58) = 1; G(int, 0x447c5c) = 0x48443131; strcpy_s((char*)0x447c60, 32, "AirXonix HD");
@@ -132,9 +139,9 @@ static int __cdecl initGfx() {
     RECT q = {0, 0, cw, ch}; AdjustWindowRect(&q, st, 0); SetWindowLongW(w, GWL_STYLE, st); SetWindowLongW(w, GWL_EXSTYLE, 0);
     SetWindowPos(w, HWND_TOP, (r.left+r.right-(q.right-q.left))/2, (r.top+r.bottom-(q.bottom-q.top))/2, q.right-q.left, q.bottom-q.top, SWP_FRAMECHANGED|SWP_SHOWWINDOW);
   }
-  if (!g_test) SetForegroundWindow(w);
+  if (!g_test) { startT = GetTickCount(); toFront(w); }
   if (!R_Init(w, W, H)) { MessageBoxW(0, L"לא ניתן להפעיל את Direct3D 11.\nיש לעדכן את מנהל ההתקן של כרטיס המסך.", L"AirXonix HD", MB_ICONERROR|MB_RTLREADING|MB_RIGHT); ExitProcess(1); }
-  G(int, 0x449bd4) = 1; G(int, 0x43b070) = 1; G(int, gm::ACTIVE) = 1; return 1;
+  G(int, gm::W) = R_H()*4/3; G(int, gm::H) = R_H(); G(int, 0x449bd4) = 1; G(int, 0x43b070) = 1; G(int, gm::ACTIVE) = 1; return 1;
 }
 static void __declspec(naked) stubInit() {
   __asm {
@@ -168,6 +175,7 @@ static void install() {
   void* d = (void*)hDialog; patchBytes(0x4371e0, &d, 4);
   // losing the focus waited for the sound thread without a limit: if that thread is not running the game hung for good. Now it waits 5 ms.
   patchBytes(0x409822, "\x90\x90", 2); patchBytes(0x40987d, "\x90\x90", 2);
+  patchCall(0x409884, (void*)hAway); patchBytes(0x409889, "\x90", 1);      // was WaitMessage
   HANDLE me = 0; DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &me, 0, 0, DUPLICATE_SAME_ACCESS); if (me) CloseHandle(CreateThread(0, 0, watchdog, me, 0, 0));
   G_Install(); logf("patched");
 }

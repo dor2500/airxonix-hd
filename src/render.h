@@ -45,6 +45,7 @@ void R_DrawSprites(const float* pos, int n);
 void R_FullQuad(float u, float v, float du, float dv, uint32_t col);
 void R_TLQuads(const TLVert* v, int nverts);
 void R_Text(const uint32_t* grid, const uint32_t* table);
+void R_Away(); bool R_Soft();      // true: no graphics card
 void R_TextAt(const std::wstring& s, float x, float y, int h, uint32_t col, int align, float alpha);
 void R_Screenshot(const wchar_t* path);
 void R_DumpFrame();
