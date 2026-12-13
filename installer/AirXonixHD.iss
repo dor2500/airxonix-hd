@@ -1,5 +1,11 @@
 ﻿; AirXonix HD installer. Contains no file of the original game: it copies them from the AirXonix that is already on this PC.
-#define Ver "1.1.0"
+#define Ver "1.2.0"
+; For a private set-up file that needs no installed game, pass your own copy of it: ISCC /DGameDir="C:\path\to\AirXonix" AirXonixHD.iss. Do not share that file.
+#ifdef GameDir
+  #define Suffix "-full"
+#else
+  #define Suffix ""
+#endif
 #define OrigMD5 "7b1030cf6f1c7cf2519be1ca0d0fe99b"
 [Setup]
 AppId={{7C0B0B5E-0B0E-4C53-9A53-AE1F0E1D4A41}
@@ -18,19 +24,26 @@ WizardSmallImageFile=small.bmp
 SetupIconFile=..\hd\ui\icon.ico
 UninstallDisplayIcon={app}\hd\ui\icon.ico
 OutputDir=..\out
-OutputBaseFilename=AirXonix-HD-{#Ver}-setup
+OutputBaseFilename=AirXonix-HD-{#Ver}{#Suffix}-setup
 Compression=lzma2/max
 SolidCompression=yes
 MinVersion=10.0
 VersionInfoVersion={#Ver}
 VersionInfoDescription=AirXonix HD setup
+#ifdef GameDir
+  #define Need1 "%n%nהמשחק המלא כלול. אין צורך בשום התקנה נוספת."
+  #define Need2 "%n%nThe full game is included. Nothing else has to be installed."
+#else
+  #define Need1 "%n%nנדרש עותק מותקן של AirXonix 1.37."
+  #define Need2 "%n%nAn installed copy of AirXonix 1.37 is required."
+#endif
 [Languages]
 Name: "he"; MessagesFile: "compiler:Languages\Hebrew.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 [Messages]
 he.WelcomeLabel1=ברוכים הבאים!
-he.WelcomeLabel2=כאן מתקינים את AirXonix HD, גרסה {#Ver}.%n%nגרפיקה חדשה עד 4K, מסך רחב מלא, עברית, דמויות, אויבים וכוחות חדשים.%n%nנדרש עותק מותקן של AirXonix 1.37.
-en.WelcomeLabel2=This will install AirXonix HD {#Ver}.%n%nNew graphics up to 4K, true widescreen, new characters, enemies and power-ups.%n%nAn installed copy of AirXonix 1.37 is required.
+he.WelcomeLabel2=כאן מתקינים את AirXonix HD, גרסה {#Ver}.%n%nגרפיקה חדשה עד 4K, מסך רחב מלא, עברית, דמויות, אויבים וכוחות חדשים.{#Need1}
+en.WelcomeLabel2=This will install AirXonix HD {#Ver}.%n%nNew graphics up to 4K, true widescreen, new characters, enemies and power-ups.{#Need2}
 [CustomMessages]
 he.SrcTitle=המשחק המקורי
 en.SrcTitle=The original game
@@ -51,8 +64,12 @@ en.Play=Play AirXonix HD
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"
 [Files]
+#ifdef GameDir
+Source: "{#GameDir}\*"; DestDir: "{app}"; Excludes: "unins*,*.dll,*.conf,\hd,*.log,initlog.txt,*.bin,*.ini"; Flags: recursesubdirs createallsubdirs ignoreversion
+#else
 Source: "{code:SrcDir}\*"; DestDir: "{app}"; Excludes: "unins*,*.dll,*.conf,hd,*.log,initlog.txt,*.bin,AirXonixHD.ini"; Flags: external recursesubdirs createallsubdirs ignoreversion
 Source: "{code:SrcDir}\*.bin"; DestDir: "{app}"; Flags: external onlyifdoesntexist skipifsourcedoesntexist uninsneveruninstall
+#endif
 Source: "..\build\ddraw.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\hd\*"; DestDir: "{app}\hd"; Flags: recursesubdirs ignoreversion
 [Icons]
@@ -64,6 +81,7 @@ Filename: "{app}\program.exe"; WorkingDir: "{app}"; Description: "{cm:Play}"; Fl
 [UninstallDelete]
 Type: files; Name: "{app}\hd_log.txt"
 Type: files; Name: "{app}\initlog.txt"
+#ifndef GameDir
 [Code]
 var Page: TInputDirWizardPage;
 function Good(D: String): Boolean; begin Result := (D <> '') and FileExists(AddBackslash(D) + 'program.exe') and (GetMD5OfFile(AddBackslash(D) + 'program.exe') = '{#OrigMD5}'); end;
@@ -95,6 +113,9 @@ begin
 end;
 function PrepareToInstall(var R: Boolean): String;
 begin Result := ''; if not Good(SrcDir('')) then Result := CustomMessage('NoGame'); end;
+#else
+[Code]
+#endif
 procedure CurUninstallStepChanged(S: TUninstallStep);
 begin
   if S = usPostUninstall then begin

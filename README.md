@@ -17,7 +17,8 @@
 - **עברית:** תפריטים, הוראות, הודעות וחלון הפעלה. אפשר לעבור לאנגלית בחלון ההפעלה.
 - **תלת־ממד:** ארבע מצלמות (קלאסית, קרובה, מבט טייס ותא טייס) עם מפה קטנה, ותמיכה במשקפי אדום־תכלת ובתצוגה צד־לצד.
 - **שני מסכים:** לוח אחד ענק שנפרש על שני המסכים, או זווית נוספת במסך השני.
-- **12 דמויות:** הכלי המקורי, רובוט, דבורה, חתול מעופף, חייזר, מסוק, דרקון, פינגווין סילון, אסטרונאוט, חד־קרן מכונף, מטוס דו־כנפי וכריש מעופף.
+- **שוד בשמיים:** מצב משחק נוסף. אוספים שקי שלל, הכוננות עולה, ניידות מרחפות רודפות, ומוסרים את השלל במחסן הזוהר. ככל שהכוננות גבוהה יותר, הבונוס גדול יותר.
+- **13 דמויות:** הכלי המקורי, רובוט, דבורה, חתול מעופף, חייזר, מסוק, דרקון, פינגווין סילון, אסטרונאוט, חד־קרן מכונף, מטוס דו־כנפי, כריש מעופף ווגה, רוכבת הרחפת.
 - **בוס:** תמנון ענק בכל שלב חמישי. ממלאים שטח כדי להביס אותו.
 - **אויבים ומכשולים:** עין עוקבת, רוח רפאים שנעלמת, מסורים, לייזר, רחפן שמטיל פצצות, משגר טילים, מערבולת ואיים בלוח.
 - **כוחות:** מגן, הקפאה, פצצה חכמה, טורבו, תוספת זמן, ניקוד כפול, חיים נוספים ומתנת מסיבה.
@@ -38,6 +39,7 @@
 | F6 | משקפי תלת־ממד |
 | F7 | מסיבה |
 | F8 | מסך אחד או שניים |
+| F9 | שוד בשמיים |
 | F12 | צילום מסך |
 
 ## התקנה
@@ -56,6 +58,7 @@
 
 | | |
 |---|---|
+| ![](docs/heist.jpg) | ![](docs/vega.jpg) |
 | ![](docs/pilot-view.jpg) | ![](docs/party.jpg) |
 | ![](docs/cockpit.jpg) | ![](docs/astronaut.jpg) |
 | ![](docs/level-12.jpg) | ![](docs/level-8.jpg) |
@@ -70,7 +73,7 @@
 
 ## English
 
-A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescreen, a full Hebrew translation (English is still available), twelve playable characters, four cameras including a cockpit, 3D glasses modes, play across two monitors, a boss every fifth level, new enemies, obstacles and power-ups.
+A remaster of AirXonix (2003): a new Direct3D 11 renderer up to 4K, true widescreen, a full Hebrew translation (English is still available), thirteen playable characters, a sky heist mode with patrols to outrun, four cameras including a cockpit, 3D glasses modes, play across two monitors, a boss every fifth level, new enemies, obstacles and power-ups.
 
 **You need your own installed copy of the full AirXonix 1.37.** No file of the original game is in this repository or in the installer. The installer finds your copy, copies it to a new folder and adds the upgrade there. Your original installation is not changed.
 

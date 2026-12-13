@@ -7,8 +7,8 @@ struct ID3D11ShaderResourceView;
 void logf(const char* f, ...);
 extern bool g_test;                    // scripted test run (hd_test.txt present)
 extern std::wstring g_dir;             // "...\hd\" folder next to the game
-struct Settings { int w = 0, h = 0, fullscreen = 1, vsync = 1, quality = 2, hebrew = 1, hero = 0, extras = 1, msaa = 4, view = 0, stereo = 0, depth = 100, mood = 1, dual = 0; int songStart = 0; std::wstring song; };
-enum { HEROES = 12 };
+struct Settings { int w = 0, h = 0, fullscreen = 1, vsync = 1, quality = 2, hebrew = 1, hero = 0, extras = 1, msaa = 4, view = 0, stereo = 0, depth = 100, mood = 1, dual = 0, heist = 0; int songStart = 0; std::wstring song; };
+enum { HEROES = 13 };
 extern const wchar_t* const kHeroHe[HEROES]; extern const wchar_t* const kHeroEn[HEROES];
 extern Settings g_set;
 void LoadSettings();

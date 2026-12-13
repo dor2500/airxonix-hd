@@ -3,9 +3,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <algorithm>
-const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף"};
-const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark"};
-static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff};
+const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף", L"וגה, רוכבת הרחפת"};
+const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark", L"Vega, scooter courier"};
+static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff, 0xff50e0};
 float R_PlaneY = 0.0005f;      // floor of the open area
 
 // game state that the additions read
@@ -35,6 +35,7 @@ static void sound(int id, float x, float y, float z, float v) { ((void(__cdecl*)
 static float cell(float i) { return .4f+(i+.5f)*.2f/64; }
 static float rnd(float a, float b) { return a+(b-a)*(rand() & 32767)/32767.f; }
 
+static const float W1[3] = {1, 1, 1}, ICE[3] = {.45f, .8f, 1.1f}, LOOT[3] = {.12f, 1, .65f};
 static bool built = false, live = false;      // live: the play loop is running
 static int nHunter, nGhost;                   // special balls come first in the ball table
 static float T;                               // seconds of play in this level
@@ -75,6 +76,9 @@ struct Isle { float x, z, s, a; };
 static Saw saws[2]; static Laser laser; static Drone drone; static Bomb bomb; static Pick pick; static std::vector<Isle> isles;
 static Rocket rocket; static Twister twister; static Boss boss; static std::vector<Orb> orbs; static float turboT, doubleT, partyT, smokeT; static int lastPct, lastScore; static float ptsMul = 0;
 const float BOSS_HP = 55;
+// Sky heist: collect sacks, carry them to the depot, and keep away from the patrols that the alarm brings
+struct Sack { bool on; float x, z, wait; }; struct Patrol { float x, z, a, stun; };
+static Sack sacks[3]; static std::vector<Patrol> patrols; static int haul = 0; static float alarm = 0, depotX, depotZ, patrolNext; static bool wasKill = false;
 static float idle = 0, yaw = 0, tilt = 0, bank = 0, lastX, lastZ, lastT;
 
 static void toast(const wchar_t* he, const wchar_t* en, uint32_t col) { toastS = g_set.hebrew ? he : en; toastC = col; toastT = 2.2f; }
@@ -96,11 +100,43 @@ static void party() {
   confetti(HERO[0], .02f, HERO[2], 60); toast(L"נפלתם בפח! מסיבה!", L"You got tricked! Party time!", 0xff80e0);
 }
 
+// ---------------------------------------------------------------- sky heist
+static void heistReset(bool all) {
+  if (all) haul = 0; alarm = 0; patrols.clear(); patrolNext = 0; wasKill = false; for (int i = 0; i < 3; i++) sacks[i] = {false, 0, 0, 1.5f+i*2.5f};
+  static const int side[] = {0, 1, 3}; int s = side[rand() % 3]; float c = cell(rnd(14, 49)); depotX = s == 0 ? cell(0) : s == 1 ? cell(63) : c; depotZ = s == 3 ? cell(63) : cell(rnd(26, 52));
+}
+static void heist(float dt, bool frozen) {
+  bool down = KILL != 0; if (down && !wasKill) { if (haul) toast(L"חצי מהשלל אבד!", L"Half the loot is gone!", 0xff6050); haul = haul/200*100; alarm = std::max(0.f, alarm-2); patrols.clear(); patrolNext = 3; } wasKill = down;
+  for (Sack& q : sacks) {
+    if (!q.on) { if ((q.wait -= dt) <= 0) { for (int k = 0; k < 30; k++) { q.x = cell(rnd(5, 58)); q.z = cell(rnd(5, 58)); if (d2(q.x, q.z) > .03f*.03f) break; } q.on = true; } continue; }
+    if (d2(q.x, q.z) > .0085f*.0085f || down) continue;
+    int worth = 500+100*(int)rnd(0, 6)+std::min(LEVELNO, 20)*50; q.on = false; q.wait = rnd(4, 8); haul += worth; alarm = std::min(5.f, alarm+1); sound(9, q.x, .01f, q.z, 1); emit(q.x, .012f, q.z, 30, .05f, .07f, .004f, .9f, 0x30e8b0, 2.4f, .1f); toast(L"שלל ביד! למחסן הזוהר", L"Got the loot! To the glowing depot", 0x60ffd0);
+  }
+  if (haul > 0 && !down && d2(depotX, depotZ) < .012f*.012f) {
+    int b = haul*(2+(int)ceilf(alarm))/2; SCORE += b; std::wstring n = std::to_wstring(b); toast((L"המשלוח הגיע! +"+n).c_str(), (L"Delivered! +"+n).c_str(), 0xffe040); confetti(depotX, .02f, depotZ, 90); sound(9, depotX, .01f, depotZ, 1); haul = 0; alarm = 0; for (auto& p : patrols) emit(p.x, .02f, p.z, 20, .04f, .05f, .005f, .6f, 0x80a0ff, 2, .05f); patrols.clear();
+  }
+  int want = std::min(4, (int)ceilf(alarm-.01f)); float near2 = 1; if ((int)patrols.size() > want) patrols.pop_back();
+  if ((int)patrols.size() < want && (patrolNext -= dt) <= 0) { float x = HERO[0] < .5f ? cell(70) : cell(-6), z = HERO[2] < .5f ? cell(70) : cell(-6); patrols.push_back({x, z, atan2f(HERO[0]-x, HERO[2]-z), 0}); patrolNext = 2.5f; sound(8, x, .01f, z, .6f); }
+  if (frozen) return; float v = .024f+.0035f*alarm;
+  for (size_t i = 0; i < patrols.size(); i++) {
+    Patrol& p = patrols[i]; float a = atan2f(HERO[0]-p.x, HERO[2]-p.z)-p.a; while (a > 3.1416f) a -= 6.2832f; while (a < -3.1416f) a += 6.2832f; float lim = 1.9f*dt; p.a += std::max(-lim, std::min(lim, a)); p.stun = std::max(0.f, p.stun-dt); float s = p.stun > 0 ? -.5f*v : v; p.x += sinf(p.a)*s*dt; p.z += cosf(p.a)*s*dt;
+    for (size_t j = 0; j < patrols.size(); j++) if (j != i) { float x = p.x-patrols[j].x, z = p.z-patrols[j].z, q = x*x+z*z; if (q < .018f*.018f && q > 1e-9f) { q = sqrtf(q); p.x += x/q*.02f*dt; p.z += z/q*.02f*dt; } }
+    float q = d2(p.x, p.z); near2 = std::min(near2, q); if (q < .0062f*.0062f && p.stun <= 0 && grace <= 0 && !down) { hit(HERO[0], .01f, HERO[2]); p.stun = 2.5f; }
+  }
+  if (near2 > .045f*.045f) alarm = std::max(0.f, alarm-.14f*dt);      // out of their sight it calms down
+}
+static void drawHeist(float t, const float* tint) {
+  for (int i = 0; i < 3; i++) if (sacks[i].on) { float y = .013f+sinf(t*2.6f+i)*.001f; R_DrawOwn(M.loot, place(sacks[i].x, y, sacks[i].z, .35f, t*1.1f+i, 0, .0062f), W1, 0); R_DrawOwn(M.ring, place(sacks[i].x, .0035f, sacks[i].z, 0, 0, 0, .0075f+.0008f*sinf(t*5)), LOOT, .6f); }
+  R_DrawOwn(M.depot, place(depotX, .0082f, depotZ, 0, t*.4f, 0, .0095f), W1, 0);
+  if (haul > 0) { M34 w = {}; float r = .0016f+.0005f*sinf(t*6); w.m[1] = .05f; w.m[3] = r; w.m[8] = r; w.m[9] = depotX; w.m[10] = .056f; w.m[11] = depotZ; R_DrawOwn(M.column, w, W1, .35f); }
+  for (size_t i = 0; i < patrols.size(); i++) { Patrol& p = patrols[i]; M34 w = place(p.x, .0165f+sinf(t*4+i*2.f)*.0008f, p.z, .08f, p.a, p.stun > 0 ? sinf(t*20)*.3f : sinf(t*2+i)*.08f, .0062f); R_DrawOwn(M.patrol, w, tint, 0); R_DrawOwn(M.siren[((int)(t*7)+i) & 1], w, W1, 0); }
+}
 // ---------------------------------------------------------------- 3D views
 static const int VK_DIR[4] = {VK_UP, VK_RIGHT, VK_DOWN, VK_LEFT};
 static const uint32_t CUSTOM[4] = {0x5b0cd4, 0x5b0ce0, 0x5b0cd8, 0x5b0cdc}, FLAG[4] = {0x576ef0, 0x576efc, 0x576ef4, 0x576ef8};
 static int heading = 0; static bool armed[8], outro = false;     // heading: 0 away, 1 right, 2 towards, 3 left (as seen on the classic screen)
 static float camW = 0, camW2 = 0, camYaw = 0, camP[3], camF[3], camFov = 1; static bool camInit = false;
+static float shakeNow = 0, shakeClock = 0;      // fixed for a whole frame: a camera that moves within one would start a new view and clear the depth
 static bool turning() { return g_set.view >= 2; }
 static void __cdecl hKeys() {     // in the views that turn with the player, left and right are turns
   int ev = 0; if (G(uint32_t*, 0x44a268) != G(uint32_t*, 0x44a2d4)) ev = *G(int*, 0x44a268);
@@ -116,13 +152,13 @@ static void camTick(float dt) {
   bool on = live && !outro && R_inLevel && g_set.view; float k = on ? 1-expf(-dt*2.6f) : 1-expf(-dt*4); camW += ((on ? 1.f : 0.f)-camW)*k; if (!R_inLevel) camW = 0; if (!on && camW < .004f) camW = 0;
   on = live && !outro && R_inLevel && g_set.dual == 1 && !g_set.view; camW2 += ((on ? 1.f : 0.f)-camW2)*(1-expf(-dt*3)); if (!R_inLevel || (!on && camW2 < .004f)) camW2 = 0;
   float want = g_set.view >= 2 ? heading*1.570796f : 0, d = want-camYaw; while (d > 3.14159f) d -= 6.28318f; while (d < -3.14159f) d += 6.28318f; camYaw += d*(1-expf(-dt*(g_set.view == 3 ? 9 : 6.5f)));
-  shake = std::max(0.f, shake-dt*2.2f); flashT = std::max(0.f, flashT-dt);
+  shake = std::max(0.f, shake-dt*2.2f); shakeNow = shake; shakeClock = R_Time(); flashT = std::max(0.f, flashT-dt);
 }
 static void n3(float* a) { float l = sqrtf(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]); if (l > 1e-9f) for (int i = 0; i < 3; i++) a[i] /= l; }
 float G_CamWeight() { return R_inLevel ? camW : 0; }
 bool G_Camera(float* c, float* m, float* f, bool second) {      // the second screen shows the close view next to the classic one, and the other way round
   const int view = second ? 1 : g_set.view; const float camW = second ? camW2 : ::camW;
-  if (!R_inLevel || (camW <= 0 && shake <= 0) || (c[0] == 0 && c[1] == 0 && c[2] == 0)) return false;
+  if (!R_inLevel || (camW <= 0 && shakeNow <= 0) || (c[0] == 0 && c[1] == 0 && c[2] == 0)) return false;
   float w = camW*camW*(3-2*camW), s = sinf(camYaw), q = cosf(camYaw), hx = HERO[0], hy = .008f+HERO[1]*.4f, hz = HERO[2]; float p[3], l[3], fov = 1;
   if (view == 3) { p[0] = hx+s*.003f; p[1] = hy+.0085f; p[2] = hz+q*.003f; l[0] = hx+s*.06f; l[1] = hy-.0045f; l[2] = hz+q*.06f; fov = .62f; }
   else { float b = view == 2 ? .048f : .060f, h = view == 2 ? .030f : .043f, a = view == 2 ? .034f : .026f; p[0] = hx-s*b; p[1] = hy+h; p[2] = hz-q*b; l[0] = hx+s*a; l[1] = .004f; l[2] = hz+q*a; fov = .80f; }
@@ -130,7 +166,7 @@ bool G_Camera(float* c, float* m, float* f, bool second) {      // the second sc
     float d[3] = {l[0]-p[0], l[1]-p[1], l[2]-p[2]}; n3(d); float g[3]; for (int i = 0; i < 3; i++) { c[i] += (p[i]-c[i])*w; g[i] = m[6+i]+(d[i]-m[6+i])*w; } n3(g);
     float r[3] = {g[2], 0, -g[0]}; n3(r); float e[3] = {r[1]*g[2]-r[2]*g[1], r[2]*g[0]-r[0]*g[2], r[0]*g[1]-r[1]*g[0]}; for (int i = 0; i < 3; i++) { m[i] = r[i]; m[3+i] = e[i]; m[6+i] = g[i]; } *f *= 1+(fov-1)*w;
   }
-  if (shake > 0) { float t = R_Time()*38, a = shake*shake*(view && camW > .5f ? .0011f : .0022f); for (int i = 0; i < 3; i++) c[i] += (m[i]*sinf(t)+m[3+i]*sinf(t*1.31f+1))*a; }
+  if (shakeNow > 0) { float t = shakeClock*38, a = shakeNow*shakeNow*(view && camW > .5f ? .0011f : .0022f); for (int i = 0; i < 3; i++) c[i] += (m[i]*sinf(t)+m[3+i]*sinf(t*1.31f+1))*a; }
   return true;
 }
 static void __cdecl hLevelDone() { outro = true; partyEnd(); ((void(__cdecl*)())0x418df0)(); }
@@ -159,7 +195,7 @@ static void __cdecl hSpawnBalls(int soft, int hard, float speed) {
     if (L >= 6) { drone.on = true; drone.x = .5f; drone.z = .62f; }
   }
   ((void(__cdecl*)(int, int, float))0x4141f0)(soft+nHunter+nGhost, hard, speed);
-  rocket = {}; twister = {}; boss = {}; orbs.clear(); dots.clear(); turboT = doubleT = 0; partyEnd(); lastPct = 0; lastScore = -1; live = outro = false; heading = 0; camYaw = 0; shake = 0;
+  rocket = {}; twister = {}; boss = {}; orbs.clear(); dots.clear(); turboT = doubleT = 0; heistReset(L <= 1); partyEnd(); lastPct = 0; lastScore = -1; live = outro = false; heading = 0; camYaw = 0; shake = 0;
   if (ptsMul > 0) { G(float, 0x576e40) = ptsMul; ptsMul = 0; }
   if (g_set.extras) {
     if (L >= 4 && L % 5) { twister = {true, cell(rnd(16, 48)), cell(rnd(16, 48)), rnd(0, 6.28f), 0}; }
@@ -170,6 +206,7 @@ static void __cdecl hSpawnBalls(int soft, int hard, float speed) {
   R_inLevel = true; logf("level %d: balls %d+%d hunters %d ghosts %d islands %d speed %.4f", L, soft, hard, nHunter, nGhost, (int)isles.size(), speed);
 }
 void G_Test(int w) {
+  if (w == 90 || w == 91) { g_set.heist = w == 90; heistReset(true); return; } if (w == 92) { sacks[0] = {true, HERO[0], HERO[2], 0}; return; } if (w == 93) { depotX = HERO[0]; depotZ = HERO[2]; return; } if (w == 94) { patrols.push_back({HERO[0]+.014f, HERO[2]+.012f, 3.9f, 1.2f}); alarm = 5; return; }
   if (w >= 20 && w < 24) { g_set.view = w-20; return; } if (w >= 30 && w < 33) { g_set.stereo = w-30; return; } if (w >= 80 && w < 83) { g_set.dual = w-80; return; } if (w >= 40 && w < 44) { R_Mood(w-40); return; } if (w == 50) { party(); return; } if (w == 51) { boss.on = true; boss.x = boss.z = .5f; boss.next = .3f; return; } if (w == 52) { twister = {true, .5f, .52f, 0, 0}; return; } if (w == 53) { rocket.next = .01f; return; } if (w == 54) { turboT = 8; doubleT = 12; return; } if (w == 55) { boss.hurt = 99; return; }
   if (w >= 70 && w < 74) { heading = w-70; return; } if (w == 60) { HERO_GX = 32; HERO_GZ = 64; return; }
   if (w >= 61 && w <= 68) { pick = {w-60, HERO[0]+.012f, HERO[2]+.012f, 14, 0}; return; }
@@ -191,6 +228,7 @@ static void update(float dt) {
   if (T > .5f && up >= 12) { int bonus = up >= 25 ? 2000 : 1000; SCORE += bonus; toast(up >= 25 ? L"מהלך אגדי! +2000" : L"מהלך ענק! +1000", up >= 25 ? L"Legendary move! +2000" : L"Huge move! +1000", 0xffe040); confetti(HERO[0], .016f, HERO[2], up >= 25 ? 160 : 90); }
   if (turboT > 0) SPEED = std::max(SPEED, .046f);
   if (doubleT > 0 && ptsMul <= 0) { ptsMul = G(float, 0x576e40); G(float, 0x576e40) = ptsMul*2; } else if (doubleT <= 0 && ptsMul > 0) { G(float, 0x576e40) = ptsMul; ptsMul = 0; }
+  if (g_set.heist) heist(dt, freezeT > 0);
   if (!g_set.extras) return;
   float hx = HERO[0], hz = HERO[2]; bool frozen = freezeT > 0;
   if (!frozen && DRAWING) for (int i = 0; i < nHunter && i < NBALL; i++) {
@@ -252,7 +290,7 @@ static void update(float dt) {
   else if (pick.type == 7) { LIVES++; toast(L"חיים נוספים!", L"Extra life!", 0xff6080); }
   else if (pick.type == 8) { freezeT = std::max(freezeT, 4.f); if (partyT <= 0) party(); }
   else {
-    boss.hurt += boss.on ? 12 : 0;
+    boss.hurt += boss.on ? 12 : 0; if (patrols.size()) { Patrol& q = patrols.back(); explode(q.x, .016f, q.z); patrols.pop_back(); alarm = std::max(0.f, alarm-1); }
     if (NMINE > 1) { Mine& q = MINES[NMINE-1]; explode(q.x, .01f, q.z); NMINE--; } else if (NBALL > nHunter+nGhost+1) { Ball& q = BALLS[NBALL-1]; explode(q.wx, .006f, q.wz); NBALL--; }
     SCORE += 500; toast(L"בום! אויב אחד פחות", L"Boom! One enemy less", 0xffb040);
   }
@@ -262,7 +300,6 @@ static void __cdecl hBalls(int dt) { live = true; update(std::min(dt, 100)*.001f
 static void __cdecl hMines(int dt) { if (freezeT <= 0) ((F1)0x414fa0)(dt); }
 
 // ---------------------------------------------------------------- drawing
-static const float W1[3] = {1, 1, 1}, ICE[3] = {.45f, .8f, 1.1f};
 bool G_DrawBall(uint32_t* b, float x, float, float z) {
   if (!R_inLevel || nHunter+nGhost == 0) return false;
   bool isBall = false; for (int t = 0; t < 4; t++) if (b == GA(uint32_t*, 0x57cbb0)[t]) isBall = true;
@@ -315,7 +352,7 @@ static void drawWorld() {
     for (int i = 0; i < 8; i++) R_DrawOwn(M.tentacle, mulM(place(0, 0, 0, 0, i*.7854f+.39f, sinf(t*2.6f+i*1.3f)*.2f, 1), w), bt, 0);
   }
   for (auto& o : orbs) R_DrawOwn(M.orb, place(o.x, .011f+sinf(t*9+o.x*300)*.0006f, o.z, 0, 0, 0, .0026f), W1, .4f);
-  if (partyT > 0) {      // a singer on every side of the field
+  if (partyT > 0) {      // a party monster on every side of the field
     for (int i = 0; i < 4; i++) {
       float x = i == 0 ? cell(-7) : i == 1 ? cell(70) : cell(i == 2 ? 14.f : 49.f), z = i < 2 ? cell(34) : cell(71), bt = t*11.8f, y = .012f+fabsf(sinf(bt*.5f))*.003f; M34 w = place(x, y, z, 0, 3.1416f+sinf(bt*.25f)*.7f, sinf(bt*.5f)*.14f, .0125f); R_DrawOwn(M.dancer, w, W1, 0);
       for (int s : {-1, 1}) { M34 l = place(.36f, .42f, 0, sinf(bt*.5f+s)*.8f, 0, .3f+sinf(bt*.5f+(s > 0 ? 0 : 1.6f))*.7f, 1); if (s < 0) for (int k = 0; k < 4; k++) l.m[k*3] = -l.m[k*3]; R_DrawOwn(M.dancerArm, mulM(l, w), W1, 0); }
@@ -339,8 +376,9 @@ void G_DrawPlayer(float x, float y, float z, float angle, float amp) {
   }
   if (R_inLevel && (camW > 0 || g_set.dual)) R_Walls(MAPC);
   if (R_inLevel && live && g_set.extras) drawWorld();
+  if (R_inLevel && live && g_set.heist) drawHeist(t, freezeT > 0 ? ICE : W1);
   if (R_inLevel) {
-    float p[3] = {x, y+.012f, z}; if (partyT > 0) R_Lamp(0, p, .09f, 1.2f+sinf(t*7), 1.2f+sinf(t*7+2.1f), 1.2f+sinf(t*7+4.2f)); else R_Lamp(0, p, .035f, .55f, .5f, .4f);
+    float p[3] = {x, y+.012f, z}; if (partyT > 0) R_Lamp(0, p, .09f, 1.2f+sinf(t*7), 1.2f+sinf(t*7+2.1f), 1.2f+sinf(t*7+4.2f)); else if (g_set.heist && patrols.size()) { float r = sinf(t*11); const Patrol* q = &patrols[0]; for (auto& o : patrols) if (d2(o.x, o.z) < d2(q->x, q->z)) q = &o; float l[3] = {q->x, .026f, q->z}; R_Lamp(0, l, .04f, r > 0 ? 2.4f*r : 0, .1f, r < 0 ? -3*r : 0); } else R_Lamp(0, p, .035f, .55f, .5f, .4f);
     float k2 = flashT/.45f; R_Lamp(1, flash, .07f, 7*k2, 3.6f*k2, 1.4f*k2); drawDots(dt);
   }
 }
@@ -355,6 +393,7 @@ static void minimap(bool, float u, float x, float bottom) {       // plan of the
   auto dot = [&](float wx, float wz, int r, uint32_t c) { int a = (int)(((wx-.4f)/.2f*64+2)*3), b = N-1-(int)(((wz-.4f)/.2f*64+2)*3); for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) if (i*i+j*j <= r*r+1 && a+i >= 0 && a+i < N && b+j >= 0 && b+j < N) px[(b+j)*N+a+i] = c; };
   for (int i = 0; i < NBALL; i++) dot(BALLS[i].wx, BALLS[i].wz, 4, i < nHunter ? 0xff3030ff : 0xffffffff); for (int i = 0; i < NMINE; i++) dot(MINES[i].x, MINES[i].z, 4, 0xff2020d0);
   if (g_set.extras) { for (Saw& s : saws) if (s.on) { float a, b, d; perimeter(s.s, a, b, d); dot(a, b, 4, 0xffe0e0e0); } if (pick.type) dot(pick.x, pick.z, 5, 0xff40ff60); if (twister.on) dot(twister.x, twister.z, 5, 0xffffd0a0); if (rocket.on) dot(rocket.x, rocket.z, 4, 0xff20a0ff); if (boss.on) dot(boss.x, boss.z, 8, 0xffff40c0); for (auto& o : orbs) dot(o.x, o.z, 2, 0xffd060ff); }
+  if (g_set.heist) { for (Sack& k : sacks) if (k.on) dot(k.x, k.z, 5, 0xffb0e830); dot(depotX, depotZ, haul && ((int)(R_Time()*4) & 1) ? 9 : 6, 0xffb0e830); for (size_t i = 0; i < patrols.size(); i++) dot(patrols[i].x, patrols[i].z, 5, ((int)(R_Time()*7)+i) & 1 ? 0xffff6020 : 0xff3020ff); }
   float s = sinf(camYaw), q = cosf(camYaw); for (int i = 0; i < 12; i++) dot(HERO[0]+s*i*.0014f, HERO[2]+q*i*.0014f, i < 7 ? 2 : 1, 0xff20ffff); dot(HERO[0], HERO[2], 5, 0xff20ffff);
   float z = 270*u; R_Panel(x, bottom-z-16*u, z+16*u, z+16*u, 22*u, 0x1c2c50, .75f); R_Map(px, N, x+8*u, bottom-z-8*u, z, .95f);
 }
@@ -379,6 +418,10 @@ static void hud() {
   auto bar = [&](float tm, float full, uint32_t c, const wchar_t* t) { if (tm <= 0) return; R_Panel(W/2-230*u, y, 460*u, 40*u, 20*u, P, .6f); R_Panel(W/2-224*u, y+6*u, std::max(28*u, 448*u*std::min(1.f, tm/full)), 28*u, 14*u, c, .75f); R_TextAt(t, W/2, y+1*u, (int)(30*u), 0xffffff, 1, 1); y += 48*u; };
   bar(shieldT, 10, 0x3080ff, he ? L"מגן" : L"Shield"); bar(freezeT, 7, 0x60d8ff, he ? L"הקפאה" : L"Freeze"); bar(turboT, 8, 0xffb020, he ? L"טורבו" : L"Turbo"); bar(doubleT, 15, 0xffd040, he ? L"ניקוד כפול" : L"Double points");
   if (boss.on && boss.dying <= 0) bar(std::max(.02f, 1-(PERCENT+boss.hurt)/BOSS_HP), 1, 0xe030c0, he ? L"בוס: מלאו שטח כדי להביס אותו" : L"Boss: fill the field to beat it");
+  if (g_set.heist) {      // loot carried and the alarm lamps, under the lives
+    float w = 300*u, y0 = m+h+14*u; R_Panel(m, y0, w, 104*u, 26*u, P, .62f); R_TextAt((he ? L"שלל " : L"Loot ")+num(haul), m+w/2, y0+2*u, (int)(38*u), haul ? 0x60ffd0 : 0xffffff, 1, 1); int full = (int)ceilf(alarm-.01f), tick = (int)(R_Time()*6);
+    for (int i = 0; i < 5; i++) { int k = he ? 4-i : i; bool on = k < full; R_Panel(m+28*u+i*50*u, y0+58*u, 44*u, 28*u, 14*u, on ? ((tick+k) & 1 ? 0xff2838 : 0x3070ff) : 0x46506c, on ? 1 : .6f); }
+  }
   if (g_set.view && camW > .3f) minimap(he, u, m, H-m-h-14*u);
   if (toastT > 0) R_TextAt(toastS, W/2, H*.27f-(2.2f-toastT)*18*u, (int)(76*u), toastC, 1, std::min(1.f, toastT*1.5f));
   if (laser.on && laser.t > 0 && laser.t < 1.7f && ((int)(laser.t*6) & 1)) R_TextAt(he ? L"זהירות, לייזר!" : L"Laser warning!", W/2, H*.82f, (int)(52*u), 0xff5040, 1, 1);
@@ -393,6 +436,7 @@ void G_FrameEnd() {
     if (k8 && !o8) { static const wchar_t *he[] = {L"מסך אחד", L"מסך שני: זווית נוספת", L"לוח אחד על שני המסכים"}, *en[] = {L"One screen", L"Second screen: another angle", L"One board over both screens"}; if (!R_SecondMonitor(0)) toast(L"לא נמצא מסך שני", L"No second screen found", 0xff9060); else { g_set.dual = (g_set.dual+1) % 3; SaveSettings(); toast(he[g_set.dual], en[g_set.dual], 0xffffff); } } o8 = k8;
     if (k5 && !o5 && R_inLevel) { static const wchar_t *he[] = {L"מבט קלאסי", L"תלת־ממד: מבט קרוב", L"תלת־ממד: מבט טייס", L"תלת־ממד: מתוך התא"}, *en[] = {L"Classic view", L"3D: close view", L"3D: chase view", L"3D: cockpit"}; g_set.view = (g_set.view+1) % 4; SaveSettings(); toast(he[g_set.view], en[g_set.view], 0xffffff); }
     if (k6 && !o6) { static const wchar_t *he[] = {L"בלי משקפיים", L"משקפי אדום־כחול", L"טלוויזיית 3D (זה לצד זה)"}, *en[] = {L"Glasses off", L"Red/cyan glasses", L"3D TV (side by side)"}; g_set.stereo = (g_set.stereo+1) % 3; SaveSettings(); toast(he[g_set.stereo], en[g_set.stereo], 0xffffff); }
+    static bool o9 = false; bool k9 = GetAsyncKeyState(VK_F9) & 0x8000; if (k9 && !o9 && R_inLevel) { g_set.heist = !g_set.heist; heistReset(true); SaveSettings(); if (g_set.heist) toast(L"שוד בשמיים!", L"Sky heist!", 0x60ffd0); else toast(L"משחק רגיל", L"Normal game", 0xffffff); } o9 = k9;
     if (k7 && !o7 && live) party(); o5 = k5; o6 = k6; o7 = k7;
   }
   static bool f2 = false; bool k = (GetAsyncKeyState(VK_F4) & 0x8000) && GetForegroundWindow() == G(HWND, gm::HWND_) && !g_test;
@@ -416,9 +460,9 @@ static void si(const wchar_t* k, int v) { WritePrivateProfileStringW(L"hd", k, s
 void LoadSettings() {
   Settings& s = g_set; s.w = gi(L"width", 0); s.h = gi(L"height", 0);
   if (s.w < 640 || s.h < 480) { DEVMODEW d = {}; d.dmSize = sizeof d; EnumDisplaySettingsW(0, ENUM_CURRENT_SETTINGS, &d); s.w = d.dmPelsWidth; s.h = d.dmPelsHeight; }
-  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0)));
+  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0;
   wchar_t b[MAX_PATH] = L""; GetPrivateProfileStringW(L"hd", L"song", L"", b, MAX_PATH, ini().c_str()); s.song = b; s.songStart = std::max(0, gi(L"songstart", 0));
 }
 void SaveSettings() {
-  Settings& s = g_set; si(L"width", s.w); si(L"height", s.h); si(L"fullscreen", s.fullscreen); si(L"vsync", s.vsync); si(L"quality", s.quality); si(L"hebrew", s.hebrew); si(L"hero", s.hero); si(L"extras", s.extras); si(L"msaa", s.msaa); si(L"view", s.view); si(L"stereo", s.stereo); si(L"depth", s.depth); si(L"mood", s.mood); si(L"dual", s.dual); si(L"songstart", s.songStart); WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), ini().c_str());
+  Settings& s = g_set; si(L"width", s.w); si(L"height", s.h); si(L"fullscreen", s.fullscreen); si(L"vsync", s.vsync); si(L"quality", s.quality); si(L"hebrew", s.hebrew); si(L"hero", s.hero); si(L"extras", s.extras); si(L"msaa", s.msaa); si(L"view", s.view); si(L"stereo", s.stereo); si(L"depth", s.depth); si(L"mood", s.mood); si(L"dual", s.dual); si(L"heist", s.heist); si(L"songstart", s.songStart); WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), ini().c_str());
 }
