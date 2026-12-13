@@ -216,6 +216,77 @@ void buildModels() {
   m = b.done(); H[15].push_back({m, 0});
   b.mat(0x2060e0, .4f).cap(0, .4f, -.36f, 0, -.4f, -1.05f, .26f, .44f, 14);
   m = b.done(); H[15].push_back({m, 4});
+  // 16 SpongeBob
+  b.mat(0xffea20, .45f).ell(0, .28f, 0, .62f, .62f, .34f, .18f);
+  b.mat(0xd8b810, .5f).ell(-.36f, .68f, .31f, .09f, .09f, .05f, 1, 12); b.ell(.38f, .18f, .31f, .1f, .1f, .05f, 1, 12); b.ell(-.22f, .05f, -.31f, .09f, .09f, .05f, 1, 12);
+  b.mat(0xffffff, .4f).ell(0, -.32f, 0, .62f, .16f, .34f, .18f);
+  b.mat(0x7a4418, .45f).ell(0, -.54f, 0, .62f, .18f, .34f, .18f);
+  b.mat(0x181818, .3f).ell(0, -.42f, 0, .635f, .04f, .355f, .18f);
+  b.mat(0xe02020, .35f).cap(0, -.22f, .35f, 0, -.48f, .36f, .07f, .11f, 10);
+  for (int s : {-1, 1}) {
+    eye(b, s*.2f, .52f, .33f, .18f, 0x30a0ff);
+    b.mat(0xffffff, .2f).ell(s*.08f, .18f, .36f, .06f, .08f, .04f, .4f, 10);
+    b.mat(0xffea20, .45f).cap(s*.62f, .1f, 0, s*.92f, -.32f, .16f, .07f, .06f, 10);
+    b.cap(s*.24f, -.72f, 0, s*.26f, -1.04f, 0, .07f, .07f, 10);
+    b.mat(0x181818, .25f).ell(s*.26f, -1.14f, .08f, .12f, .09f, .2f, .7f);
+  }
+  b.mat(0xf4d010, .4f).cap(0, .34f, .34f, 0, .28f, .54f, .06f, .05f, 10);
+  m = b.done(); H[16] = {{m, 0}};
+  // 17 Mario
+  b.mat(0x2050d8, .4f).ell(0, -.12f, 0, .52f, .5f, .46f, .85f);
+  b.mat(0xe02020, .4f).ell(0, .16f, -.04f, .48f, .32f, .42f, .85f);
+  b.mat(0xffd020, .2f, .7f).ell(-.2f, .06f, .43f, .07f, .07f, .04f, 1, 12); b.ell(.2f, .06f, .43f, .07f, .07f, .04f, 1, 12);
+  b.mat(0xf4c498, .5f).ell(0, .72f, .04f, .42f, .38f, .42f);
+  b.mat(0xf4c498, .5f).ell(0, .68f, .46f, .14f, .12f, .14f);
+  b.mat(0x3a2010, .55f).ell(0, .56f, .4f, .26f, .07f, .1f, .7f);
+  b.mat(0xe02020, .35f).ell(0, 1.0f, 0, .46f, .26f, .46f);
+  b.ell(0, .92f, .34f, .42f, .07f, .28f, .7f);
+  b.mat(0xffffff, .3f).ell(0, 1.04f, .44f, .12f, .12f, .05f, 1, 14);
+  for (int s : {-1, 1}) {
+    eye(b, s*.15f, .8f, .37f, .095f, 0x2070e0);
+    b.mat(0xe02020, .4f).cap(s*.46f, .24f, 0, s*.76f, -.08f, .22f, .13f, .11f, 12);
+    b.mat(0xffffff, .4f).ell(s*.8f, -.12f, .26f, .15f, .14f, .15f);
+    b.mat(0x2050d8, .4f).cap(s*.22f, -.52f, 0, s*.26f, -.92f, 0, .17f, .14f, 12);
+    b.mat(0x603010, .35f).ell(s*.26f, -1.04f, .1f, .18f, .12f, .26f, .7f);
+  }
+  m = b.done(); H[17] = {{m, 0}};
+  // 18 Sonic
+  b.mat(0x1870ff, .25f).ell(0, -.04f, 0, .46f, .48f, .42f);
+  b.mat(0xf4cca0, .45f).ell(0, -.04f, .18f, .32f, .36f, .28f);
+  b.mat(0x1870ff, .25f).ell(0, .72f, .04f, .44f, .42f, .44f);
+  b.mat(0xf4cca0, .45f).ell(0, .58f, .36f, .28f, .16f, .22f);
+  b.mat(0x101010, .2f).ell(0, .64f, .56f, .07f, .06f, .07f, 1, 10);
+  for (int i = 0; i < 4; i++) b.mat(0x1870ff, .25f).cap(0, .92f-i*.24f, -.1f, 0, .78f-i*.28f, -.88f+i*.06f, .18f, .03f, 12);
+  for (int s : {-1, 1}) {
+    eye(b, s*.14f, .78f, .39f, .12f, 0x20b040);
+    b.mat(0x1870ff, .25f).cap(s*.18f, 1.06f, .05f, s*.32f, 1.32f, 0, .12f, .02f, 10);
+    b.cap(s*.4f, .18f, 0, s*.68f, -.16f, .22f, .1f, .09f, 10);
+    b.mat(0xffffff, .35f).ell(s*.72f, -.2f, .26f, .15f, .14f, .15f);
+    b.mat(0x1870ff, .25f).cap(s*.2f, -.46f, 0, s*.24f, -.88f, 0, .11f, .1f, 10);
+    b.mat(0xe02020, .25f).ell(s*.24f, -1.0f, .12f, .16f, .12f, .28f, .7f);
+    b.mat(0xffffff, .3f).ell(s*.24f, -.98f, .12f, .17f, .045f, .16f, .7f);
+  }
+  b.mat(0x40e8ff, .1f, 0, 1).cap(0, -.12f, -.42f, 0, -.36f, -.92f, .14f, .02f, 12);
+  m = b.done(); H[18] = {{m, 0}};
+  // 19 Pikachu
+  b.mat(0xffe020, .35f).ell(0, -.06f, 0, .5f, .56f, .44f);
+  b.mat(0xffe020, .35f).ell(0, .68f, .04f, .44f, .4f, .42f);
+  b.mat(0x603010, .4f).ell(0, .1f, -.4f, .32f, .08f, .08f); b.ell(0, -.14f, -.4f, .34f, .08f, .08f);
+  for (int s : {-1, 1}) {
+    b.mat(0xffe020, .35f).cap(s*.22f, .96f, 0, s*.48f, 1.46f, -.08f, .12f, .06f, 12);
+    b.mat(0x181818, .35f).cap(s*.44f, 1.38f, -.07f, s*.54f, 1.58f, -.1f, .07f, .02f, 10);
+    eye(b, s*.17f, .74f, .39f, .095f, 0x181818);
+    b.mat(0xff2828, .3f, 0, .2f).ell(s*.3f, .58f, .35f, .11f, .1f, .06f);
+    b.mat(0xffe020, .35f).cap(s*.42f, .16f, .1f, s*.58f, -.12f, .34f, .11f, .08f, 10);
+    b.cap(s*.22f, -.52f, 0, s*.26f, -.86f, .1f, .13f, .1f, 10);
+    b.ell(s*.26f, -.92f, .2f, .12f, .07f, .2f);
+  }
+  b.mat(0x181818, .3f).ell(0, .68f, .46f, .045f, .035f, .04f, 1, 10);
+  m = b.done(); H[19].push_back({m, 0});
+  b.mat(0x804818, .4f).cap(0, -.32f, -.36f, .12f, -.12f, -.62f, .07f, .07f, 10);
+  b.mat(0xffe020, .3f, 0, .15f).cap(.12f, -.12f, -.62f, -.08f, .16f, -.84f, .09f, .11f, 10);
+  b.cap(-.08f, .16f, -.84f, .18f, .48f, -1.18f, .14f, .22f, 10);
+  m = b.done(); H[19].push_back({m, 4});
   // the heist: a sack with a crystal, the patrol and its two lamps, and the depot
   b.mat(0xc88a40, .7f).lathe({{.02f, -.62f}, {.5f, -.58f}, {.64f, -.3f}, {.58f, .05f}, {.26f, .32f}, {.34f, .5f}, {.02f, .52f}}, 28); b.mat(0x4a2890, .4f).tor(.33f, .27f, .06f, 24); b.mat(0x30e8b0, .08f, .1f, .7f); b.at(0, .62f, 0, 0, .4f); b.lathe({{.01f, -.2f}, {.3f, .1f}, {.2f, .28f}, {.01f, .3f}}, 6); b.at(); b.mat(0xffd040, .2f, .6f); for (int i = 0; i < 5; i++) { float a = i*1.2566f; b.ell(cosf(a)*.66f, -.56f, sinf(a)*.66f, .14f, .05f, .14f, 1, 14); } M.loot = b.done();
   b.mat(0xe8ecf4, .25f, .2f).ell(0, 0, 0, .46f, .2f, .95f, .75f); b.mat(0x203060, .3f, .2f).ell(0, -.03f, 0, .5f, .12f, .6f, .6f); b.mat(0x101828, .05f, .7f).ell(0, .17f, .1f, .3f, .18f, .42f, .8f); for (int s : {-1, 1}) { b.mat(0x203060, .3f, .3f).ell(s*.62f, -.04f, -.4f, .2f, .13f, .38f); b.mat(0x60c8ff, .1f, 0, 1).ell(s*.62f, -.04f, -.8f, .13f, .08f, .05f); b.mat(0xfff0c0, .1f, 0, 1).ell(s*.26f, 0, .86f, .09f, .06f, .06f); } b.mat(0x9098a8, .3f, .5f).ell(0, .35f, 0, .34f, .035f, .09f, .5f); M.patrol = b.done();

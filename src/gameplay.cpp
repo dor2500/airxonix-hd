@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <mutex>
 #include <thread>
-const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף", L"וגה, רוכבת הרחפת", L"מכשפה על מטאטא", L"דינוזאור סילון", L"אביר חלל"};
-const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark", L"Vega, scooter courier", L"Witch on a broom", L"Jet dinosaur", L"Space knight"};
-static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff, 0xff50e0, 0xb050ff, 0x50e860, 0x40e8ff};
+const wchar_t* const kHeroHe[HEROES] = {L"הכלי המקורי", L"רובוט", L"דבורה", L"חתול מעופף", L"חייזר", L"מסוק", L"דרקון", L"פינגווין סילון", L"אסטרונאוט", L"חד-קרן מעופף", L"מטוס דו-כנפי", L"כריש מעופף", L"וגה, רוכבת הרחפת", L"מכשפה על מטאטא", L"דינוזאור סילון", L"אביר חלל", L"בובספוג", L"מריו", L"סוניק", L"פיקאצ'ו"};
+const wchar_t* const kHeroEn[HEROES] = {L"Original ship", L"Robot", L"Bee", L"Flying cat", L"Alien", L"Helicopter", L"Dragon", L"Jet penguin", L"Astronaut", L"Winged unicorn", L"Biplane", L"Flying shark", L"Vega, scooter courier", L"Witch on a broom", L"Jet dinosaur", L"Space knight", L"SpongeBob", L"Mario", L"Sonic", L"Pikachu"};
+static const uint32_t kTrail[HEROES] = {0x60b0ff, 0x40e0ff, 0xffc020, 0xff80b0, 0x60ff80, 0xff6040, 0xff7020, 0x80c8ff, 0x50a0ff, 0xff70e0, 0xffd040, 0x40a0ff, 0xff50e0, 0xb050ff, 0x50e860, 0x40e8ff, 0xffea20, 0xe02020, 0x1870ff, 0xffe020};
 float R_PlaneY = 0.0005f;      // floor of the open area
 
 // game state that the additions read
@@ -181,16 +181,20 @@ static void island(int cx, int cz, int r) {
 }
 static void __cdecl hSpawnBalls(int soft, int hard, float speed) {
   nHunter = nGhost = 0; T = 0; grace = 2.5f; shieldT = freezeT = toastT = 0; isles.clear(); saws[0] = saws[1] = {}; laser = {}; drone = {}; bomb = {}; pick = {}; pick.next = rnd(9, 15);
-  int L = LEVELNO;
-  if (g_set.extras) {
+  int ch = g_set.challenge;
+  int L = LEVELNO + (ch == 2 ? 10 : ch == 1 ? 5 : 0);
+  if (ch == 1) { speed *= 1.25f; hard += 1; }
+  else if (ch == 2) { speed *= 1.45f; soft += 2; hard += 1; }
+  if (g_set.extras || ch > 0) {
     bool empty = true; for (int z = 3; z < 61 && empty; z++) for (int x = 3; x < 61; x++) if (MAPC[z*64+x]) { empty = false; break; }
-    if (empty && L >= 2) for (int i = 0, n = std::min(2+L/3, 5); i < n; i++) for (int k = 0; k < 40; k++) {
+    if (empty && L >= 2) for (int i = 0, n = std::min(2+L/3, 6); i < n; i++) for (int k = 0; k < 40; k++) {
       int x = (int)rnd(10, 53), z = (int)rnd(10, 53); bool ok = true;
       for (auto& q : isles) { float a = q.x-cell((float)x), b = q.z-cell((float)z); if (a*a+b*b < .045f*.045f) ok = false; }
       if (ok) { island(x, z, 1+(rand() & 1)+(L > 6)); break; }
     }
     if (L >= 2) nHunter = L >= 9 ? 2 : 1;
     if (L >= 4) nGhost = L >= 11 ? 2 : 1;
+    if (ch == 2) { nHunter = std::max(nHunter, 2); nGhost = std::max(nGhost, 2); }
     if (L >= 3) saws[0] = {134, true};
     if (L >= 8) saws[1] = {180, true};
     if (L >= 5) { laser.on = true; laser.t = -6; }
@@ -199,13 +203,17 @@ static void __cdecl hSpawnBalls(int soft, int hard, float speed) {
   ((void(__cdecl*)(int, int, float))0x4141f0)(soft+nHunter+nGhost, hard, speed);
   rocket = {}; twister = {}; boss = {}; orbs.clear(); dots.clear(); turboT = doubleT = 0; heistReset(L <= 1); partyEnd(); lastPct = 0; lastScore = -1; live = outro = false; heading = 0; camYaw = 0; shake = 0;
   if (ptsMul > 0) { G(float, 0x576e40) = ptsMul; ptsMul = 0; }
-  if (g_set.extras) {
+  if (g_set.extras || ch > 0) {
     if (L >= 4 && L % 5) { twister = {true, cell(rnd(16, 48)), cell(rnd(16, 48)), rnd(0, 6.28f), 0}; }
     if (L >= 5) rocket.next = rnd(6, 9);
-    if (L % 5 == 0) { boss.on = true; boss.x = boss.z = .5f; boss.next = 4; }
+    if (L % 5 == 0 || (ch == 2 && LEVELNO >= 15)) { boss.on = true; boss.x = boss.z = .5f; boss.next = 4; }
+  }
+  if (ch == 2) {
+    partyT = 9999.f; std::wstring f = song(); if (!Music_Play(f, f == g_set.song ? g_set.songStart : 0) && g_set.song.size()) Music_Play(g_dir+L"music\\party.mp3");
+    toast(L"אקסטרים אולטרה ריקרול!", L"Extreme Ultra Rickroll!", 0xff50e0);
   }
   static const int moods[] = {0, 0, 1, 0, 2, 0, 3, 1, 0, 2}; R_Mood(g_set.mood ? moods[L % 10] : 0);
-  R_inLevel = true; logf("level %d: balls %d+%d hunters %d ghosts %d islands %d speed %.4f", L, soft, hard, nHunter, nGhost, (int)isles.size(), speed);
+  R_inLevel = true; logf("level %d (eff %d, ch %d): balls %d+%d hunters %d ghosts %d islands %d speed %.4f", LEVELNO, L, ch, soft, hard, nHunter, nGhost, (int)isles.size(), speed);
 }
 void G_Test(int w) {
   if (w == 90 || w == 91) { g_set.heist = w == 90; heistReset(true); return; } if (w == 92) { sacks[0] = {true, HERO[0], HERO[2], 0}; return; } if (w == 93) { depotX = HERO[0]; depotZ = HERO[2]; return; } if (w == 94) { patrols.push_back({HERO[0]+.014f, HERO[2]+.012f, 3.9f, 1.2f}); alarm = 5; return; }
@@ -432,13 +440,14 @@ void G_FrameEnd() {
   if (R_hudSeen && R_inLevel) hud(); R_hudSeen = 0;
   if (R_levelMsg > .02f) R_TextAt((g_set.hebrew ? L"שלב " : L"Level ")+num(std::max(1, LEVELNO)), R_W()/2.f, R_H()*.36f, R_H()/6, 0xffd850, 1, std::min(1.f, R_levelMsg*1.2f)); R_levelMsg = 0;
   static float lt = 0; float now = R_Time(), dt = std::min(.1f, now-lt); lt = now; camTick(dt);
-  if (partyT > 0) { partyT -= dt; G(float, 0x515a6c) = .04f; if (partyT <= 0) { partyT = 1; partyEnd(); } }
+  if (partyT > 0) { if (g_set.challenge != 2) partyT -= dt; G(float, 0x515a6c) = .04f; if (partyT <= 0) { partyT = 1; partyEnd(); } }
   if (!g_test && GetForegroundWindow() == G(HWND, gm::HWND_)) {
     static bool o5 = false, o6 = false, o7 = false; bool k5 = GetAsyncKeyState(VK_F5) & 0x8000, k6 = GetAsyncKeyState(VK_F6) & 0x8000, k7 = GetAsyncKeyState(VK_F7) & 0x8000; static bool o8 = false; bool k8 = GetAsyncKeyState(VK_F8) & 0x8000;
     if (k8 && !o8) { static const wchar_t *he[] = {L"מסך אחד", L"מסך שני: זווית נוספת", L"לוח אחד על שני המסכים"}, *en[] = {L"One screen", L"Second screen: another angle", L"One board over both screens"}; if (!R_SecondMonitor(0)) toast(L"לא נמצא מסך שני", L"No second screen found", 0xff9060); else { g_set.dual = (g_set.dual+1) % 3; SaveSettings(); toast(he[g_set.dual], en[g_set.dual], 0xffffff); } } o8 = k8;
     if (k5 && !o5 && R_inLevel) { static const wchar_t *he[] = {L"מבט קלאסי", L"תלת־ממד: מבט קרוב", L"תלת־ממד: מבט טייס", L"תלת־ממד: מתוך התא"}, *en[] = {L"Classic view", L"3D: close view", L"3D: chase view", L"3D: cockpit"}; g_set.view = (g_set.view+1) % 4; SaveSettings(); toast(he[g_set.view], en[g_set.view], 0xffffff); }
     if (k6 && !o6) { static const wchar_t *he[] = {L"בלי משקפיים", L"משקפי אדום־כחול", L"טלוויזיית 3D (זה לצד זה)"}, *en[] = {L"Glasses off", L"Red/cyan glasses", L"3D TV (side by side)"}; g_set.stereo = (g_set.stereo+1) % 3; SaveSettings(); toast(he[g_set.stereo], en[g_set.stereo], 0xffffff); }
     static bool o9 = false; bool k9 = GetAsyncKeyState(VK_F9) & 0x8000; if (k9 && !o9 && R_inLevel) { g_set.heist = !g_set.heist; heistReset(true); SaveSettings(); if (g_set.heist) toast(L"שוד בשמיים!", L"Sky heist!", 0x60ffd0); else toast(L"משחק רגיל", L"Normal game", 0xffffff); } o9 = k9;
+    static bool o10 = false; bool k10 = GetAsyncKeyState(VK_F10) & 0x8000; if (k10 && !o10 && R_inLevel) { g_set.challenge = (g_set.challenge+1) % 3; SaveSettings(); static const wchar_t *che[] = {L"רמה רגילה", L"רמת מאסטר", L"אקסטרים אולטרה ריקרול!"}, *cen[] = {L"Standard mode", L"Master mode", L"Extreme Ultra Rickroll!"}; toast(che[g_set.challenge], cen[g_set.challenge], g_set.challenge == 2 ? 0xff50e0 : 0xffd040); if (g_set.challenge == 2 && partyT <= 0) party(); else if (g_set.challenge != 2 && partyT > 100) partyEnd(); } o10 = k10;
     if (k7 && !o7 && live) party(); o5 = k5; o6 = k6; o7 = k7;
   }
   static bool f2 = false; bool k = (GetAsyncKeyState(VK_F4) & 0x8000) && GetForegroundWindow() == G(HWND, gm::HWND_) && !g_test;
@@ -462,7 +471,7 @@ static void si(const wchar_t* k, int v) { WritePrivateProfileStringW(L"hd", k, s
 void LoadSettings() {
   Settings& s = g_set; s.w = gi(L"width", 0); s.h = gi(L"height", 0);
   if (s.w < 640 || s.h < 480) { DEVMODEW d = {}; d.dmSize = sizeof d; EnumDisplaySettingsW(0, ENUM_CURRENT_SETTINGS, &d); s.w = d.dmPelsWidth; s.h = d.dmPelsHeight; }
-  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0; s.lite = gi(L"lite", 0);
+  s.fullscreen = gi(L"fullscreen", 1); s.vsync = gi(L"vsync", 1); s.quality = gi(L"quality", 2); s.hebrew = gi(L"hebrew", 1); s.hero = std::max(0, std::min(HEROES-1, gi(L"hero", 1))); s.extras = gi(L"extras", 1); s.msaa = gi(L"msaa", 4); s.view = std::max(0, std::min(3, gi(L"view", 0))); s.stereo = std::max(0, std::min(2, gi(L"stereo", 0))); s.depth = std::max(10, std::min(300, gi(L"depth", 100))); s.mood = gi(L"mood", 1); s.dual = std::max(0, std::min(2, gi(L"dual", 0))); s.heist = gi(L"heist", 0) != 0; s.lite = gi(L"lite", 0); s.challenge = std::max(0, std::min(2, gi(L"challenge", 0)));
   wchar_t b[MAX_PATH] = L""; GetPrivateProfileStringW(L"hd", L"song", L"", b, MAX_PATH, ini().c_str()); s.song = b; s.songStart = std::max(0, gi(L"songstart", 0));
 }
 static std::mutex saveMtx;
@@ -471,7 +480,7 @@ void SaveSettings() {
   std::thread([s, path]() {
     std::lock_guard<std::mutex> lk(saveMtx);
     auto wr = [&](const wchar_t* k, int v) { WritePrivateProfileStringW(L"hd", k, std::to_wstring(v).c_str(), path.c_str()); };
-    wr(L"width", s.w); wr(L"height", s.h); wr(L"fullscreen", s.fullscreen); wr(L"vsync", s.vsync); wr(L"quality", s.quality); wr(L"hebrew", s.hebrew); wr(L"hero", s.hero); wr(L"extras", s.extras); wr(L"msaa", s.msaa); wr(L"view", s.view); wr(L"stereo", s.stereo); wr(L"depth", s.depth); wr(L"mood", s.mood); wr(L"dual", s.dual); wr(L"heist", s.heist); wr(L"lite", s.lite); wr(L"songstart", s.songStart);
+    wr(L"width", s.w); wr(L"height", s.h); wr(L"fullscreen", s.fullscreen); wr(L"vsync", s.vsync); wr(L"quality", s.quality); wr(L"hebrew", s.hebrew); wr(L"hero", s.hero); wr(L"extras", s.extras); wr(L"msaa", s.msaa); wr(L"view", s.view); wr(L"stereo", s.stereo); wr(L"depth", s.depth); wr(L"mood", s.mood); wr(L"dual", s.dual); wr(L"heist", s.heist); wr(L"lite", s.lite); wr(L"challenge", s.challenge); wr(L"songstart", s.songStart);
     WritePrivateProfileStringW(L"hd", L"song", s.song.empty() ? 0 : s.song.c_str(), path.c_str());
   }).detach();
 }
